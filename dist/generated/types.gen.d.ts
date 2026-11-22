@@ -299,6 +299,10 @@ export type OpenIdProviderMetadataResponse = {
      */
     client_id_metadata_document_supported?: boolean;
     /**
+     * 画面の表示に対応する言語の BCP47 言語タグのリスト (OIDC Discovery 1.0 Section 3、RFC 8414 Section 2)。`ui_locales` はこの言語と主タグで照合されます。
+     */
+    ui_locales_supported?: Array<string>;
+    /**
      * トークン取り消しエンドポイントの URL (RFC 7009)。
      */
     revocation_endpoint?: string;
@@ -2433,6 +2437,19 @@ export type Context = string;
  */
 export type ScreenHint = ScreenHint2;
 /**
+ * エンドユーザーの優先言語およびスクリプトを表す BCP47 言語タグのスペース区切りリスト
+ * (OIDC Core 1.0 Section 3.1.2.1)。優先度の高い順に並べます。
+ *
+ * OP は先頭から見て、主タグ（`ja-JP` なら `ja`）が `ui_locales_supported` にある最初の言語で
+ * 画面を表示します。大文字小文字は区別しません。対応していない言語だけを指定してもエラーには
+ * ならず、ブラウザの言語（`Accept-Language`）で表示します。
+ *
+ * 指定した言語は、このブラウザでの同意画面・組織選択画面など、同じ認可フローの後続の画面にも
+ * 使われます。`ui_locales` を指定しない（または対応言語を含まない）認可リクエストを始めると、
+ * 前の指定は引き継がれません。
+ */
+export type AuthorizeUiLocales = string;
+/**
  * IdP から発行された認可コード。
  * 認証が成功した場合にのみ含まれます。
  */
@@ -2805,6 +2822,19 @@ export type InitiateAuthorizationData = {
          * ヒントまでで、最終的にどの画面を表示するかは WorkOS AuthKit が決定します。
          */
         screen_hint?: ScreenHint2;
+        /**
+         * エンドユーザーの優先言語およびスクリプトを表す BCP47 言語タグのスペース区切りリスト
+         * (OIDC Core 1.0 Section 3.1.2.1)。優先度の高い順に並べます。
+         *
+         * OP は先頭から見て、主タグ（`ja-JP` なら `ja`）が `ui_locales_supported` にある最初の言語で
+         * 画面を表示します。大文字小文字は区別しません。対応していない言語だけを指定してもエラーには
+         * ならず、ブラウザの言語（`Accept-Language`）で表示します。
+         *
+         * 指定した言語は、このブラウザでの同意画面・組織選択画面など、同じ認可フローの後続の画面にも
+         * 使われます。`ui_locales` を指定しない（または対応言語を含まない）認可リクエストを始めると、
+         * 前の指定は引き継がれません。
+         */
+        ui_locales?: string;
     };
     url: '/oauth/authorize';
 };
