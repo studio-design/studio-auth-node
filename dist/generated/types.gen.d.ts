@@ -75,18 +75,162 @@ export type ProblemDetails = {
      * ログ検索用の参照 ID。付与されない場合は `null` になります（キー自体は常に存在します）。
      */
     log_reference: string | null;
-    /**
-     * バリデーション失敗時のみ付与される、フィールド名をキーとしたエラーメッセージ配列のマップ。
-     * 機械可読な用途には `invalid_params` を使用してください。
-     */
-    errors?: {
-        [key: string]: Array<string>;
-    };
-    /**
-     * バリデーション失敗時のみ付与される、失敗したパラメータの一覧。
-     */
-    invalid_params?: Array<InvalidParam>;
+    errors?: ValidationErrorMessages;
+    invalid_params?: InvalidParamList;
     [key: string]: unknown;
+};
+/**
+ * リクエストのバリデーション失敗 (`type: https://auth.studio.design/problems/validation-error`) を表す Problem Details。
+ * 共通の `ProblemDetails` に加え、`errors` と `invalid_params` を常に返却します。
+ *
+ * URL のパーセントエンコードが不正な場合など、リクエストを解釈できずに棄却したときの 400 は
+ * `type: about:blank` の汎用 Problem Details で返り、この形式には従いません。
+ */
+export type ValidationProblemDetails = ProblemDetails & {
+    errors: ValidationErrorMessages;
+    invalid_params: InvalidParamList;
+};
+/**
+ * 対象の組織を特定できる 403 / 404 の Problem Details。
+ * 共通の `ProblemDetails` に加え、`organization_id` を常に返却します。
+ * ロールが不足している場合は、呼び出し元の組織内ロール `current_role` も返却します。
+ */
+export type OrganizationProblemDetails = ProblemDetails & {
+    /**
+     * 対象の組織 ID。
+     */
+    organization_id: string;
+    current_role?: OrganizationRole;
+};
+/**
+ * 管理者向け Admin Portal セッション作成の 403 の Problem Details。
+ * 組織のメンバーシップやロールが原因で拒否した場合は `organization_id` を、ロールが不足している場合は
+ * さらに `current_role` を返却します。管理者 API へのアクセス自体を拒否した場合 (`admin/access-denied`) は
+ * どちらも返却しません。
+ */
+export type AdminPortalSessionForbiddenProblemDetails = ProblemDetails & {
+    /**
+     * 対象の組織 ID。
+     */
+    organization_id?: string;
+    current_role?: OrganizationRole;
+};
+/**
+ * 対象の組織メンバーを特定できる 404 / 409 の Problem Details。
+ * 共通の `ProblemDetails` に加え、`organization_id` と `member_id` を常に返却します。
+ */
+export type OrganizationMemberProblemDetails = ProblemDetails & {
+    /**
+     * 対象の組織 ID。
+     */
+    organization_id: string;
+    /**
+     * 対象のメンバー ID。
+     */
+    member_id: string;
+};
+/**
+ * 自分自身のロールを、現在より権限の低いロール以外に変更しようとした場合
+ * (`type: https://auth.studio.design/problems/organization/self-role-change-must-be-downgrade`) の Problem Details。
+ * 共通の `ProblemDetails` に加え、`organization_id` `member_id` `current_role` `requested_role` を常に返却します。
+ */
+export type SelfRoleChangeProblemDetails = ProblemDetails & {
+    /**
+     * 対象の組織 ID。
+     */
+    organization_id: string;
+    /**
+     * 対象のメンバー ID（呼び出し元自身）。
+     */
+    member_id: string;
+    current_role: OrganizationRole;
+    requested_role: OrganizationRole;
+};
+/**
+ * 取り消し対象の招待が見つからない場合の Problem Details。
+ * 共通の `ProblemDetails` に加え、`organization_id` と `invitation_id` を常に返却します。
+ */
+export type InvitationNotFoundProblemDetails = ProblemDetails & {
+    /**
+     * 対象の組織 ID。
+     */
+    organization_id: string;
+    /**
+     * 対象の招待 ID。
+     */
+    invitation_id: string;
+};
+/**
+ * 招待が取り消せる状態にない場合の Problem Details。
+ * 共通の `ProblemDetails` に加え、`invitation_id` `expected_state` `actual_state` を常に返却します。
+ */
+export type InvitationNotRevocableProblemDetails = ProblemDetails & {
+    /**
+     * 対象の招待 ID。
+     */
+    invitation_id: string;
+    /**
+     * 取り消しに必要な招待の状態。
+     */
+    expected_state: string;
+    /**
+     * 招待の現在の状態。判別できない場合は `null` になります（キー自体は常に存在します）。
+     */
+    actual_state: string | null;
+};
+/**
+ * 招待が既存の招待やメンバーシップと競合した場合の Problem Details。
+ * 共通の `ProblemDetails` に加え、`email` と `reason` を常に返却します。
+ */
+export type InvitationConflictProblemDetails = ProblemDetails & {
+    /**
+     * 招待しようとしたメールアドレス。
+     */
+    email: string;
+    /**
+     * 競合の理由。
+     * - `duplicate_invitation`: 同じメールアドレスへの招待が既にある。
+     * - `already_member`: 既に組織のメンバーである。
+     * - `unknown`: 理由を判別できない競合。
+     */
+    reason: string;
+};
+/**
+ * 組織名が既存の組織と重複した場合の Problem Details。
+ * 共通の `ProblemDetails` に加え、`organization_name` を常に返却します。
+ */
+export type OrganizationNameConflictProblemDetails = ProblemDetails & {
+    /**
+     * 重複した組織名。
+     */
+    organization_name: string;
+};
+/**
+ * 対象のクライアントが見つからない場合の Problem Details。
+ * 共通の `ProblemDetails` に加え、`client_id` を常に返却します。
+ */
+export type ClientNotFoundProblemDetails = ProblemDetails & {
+    client_id: ClientId;
+};
+/**
+ * クライアントの登録・更新を処理できない場合の 422 の Problem Details。
+ * 原因によって次の拡張メンバーを返却します。
+ * - クライアント名の重複: `client_name`
+ * - 登録内容の拒否: `reason`
+ * - `token_endpoint_auth_method` の変更が未対応の組み合わせ: `from` と `to`
+ * - Client ID Metadata Document で管理されているクライアントの変更: 拡張メンバーなし
+ */
+export type ClientUnprocessableProblemDetails = ProblemDetails & {
+    /**
+     * 重複したクライアント名。
+     */
+    client_name?: string;
+    /**
+     * 登録内容を拒否した理由。
+     */
+    reason?: string;
+    from?: TokenEndpointAuthMethod;
+    to?: TokenEndpointAuthMethod;
 };
 export type TokenRequest = ({
     grant_type: 'authorization_code';
@@ -682,6 +826,11 @@ export type Client = {
      */
     readonly client_id_metadata_url: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。
      */
     is_active: boolean;
@@ -913,6 +1062,12 @@ export type AdminClientCreateRequest = {
      */
     resource_indicator?: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL（オプション）。
+     * 絶対 URL で、認可サーバーが https を必須にしている環境では https に限ります。フラグメントとユーザー情報（`user@`）は含められません。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri?: string | null;
+    /**
      * `client_type: public` では `none` が必須（省略できない）、`confidential` では `none` を指定できない。
      * `none` ではクライアントシークレットを発行せず、`jwks` / `jwks_uri` も指定できない。
      */
@@ -1001,6 +1156,10 @@ export type AdminClientCreatedResponse = {
      */
     readonly client_id_metadata_url: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。
      */
     is_active: boolean;
@@ -1078,6 +1237,11 @@ export type AdminClientUpdateRequest = {
      * `null` または空文字を指定すると既定の application に戻します。既定の application の識別子は指定できません。
      */
     idp_application_id?: string | null;
+    /**
+     * このクライアントのアプリでログインを始めるページの URL。`null` を指定すると登録を削除します。
+     * 絶対 URL で、認可サーバーが https を必須にしている環境では https に限ります。フラグメントとユーザー情報（`user@`）は含められません。
+     */
+    login_start_uri?: string | null;
 };
 /**
  * 組織登録リクエスト。
@@ -1667,6 +1831,13 @@ export declare const IdpAuthorizeErrorCode: {
  */
 export type IdpAuthorizeErrorCode = typeof IdpAuthorizeErrorCode[keyof typeof IdpAuthorizeErrorCode];
 /**
+ * フィールド名をキーとした、バリデーションエラーメッセージ配列のマップ。
+ * 機械可読な用途には `invalid_params` を使用してください。
+ */
+export type ValidationErrorMessages = {
+    [key: string]: Array<string>;
+};
+/**
  * バリデーションに失敗したパラメータ 1 件分の情報。
  * RFC 9457 の拡張メンバー `invalid_params` の要素として返却されます。
  */
@@ -1680,6 +1851,10 @@ export type InvalidParam = {
      */
     reason: string;
 };
+/**
+ * バリデーションに失敗したパラメータの一覧。
+ */
+export type InvalidParamList = Array<InvalidParam>;
 /**
  * Subject Identifier タイプ (OIDC Core 1.0 Section 8)。
  * - `public`: すべての RP に同一の `sub` を返す
@@ -2217,6 +2392,11 @@ export type ClientWritable = {
      */
     resource_indicator: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。
      */
     is_active: boolean;
@@ -2291,6 +2471,10 @@ export type AdminClientCreatedResponseWritable = {
      * このクライアントのアクセストークンを受け取る資源サーバの URI（RFC 8707）。登録していないクライアントでは `null`。
      */
     resource_indicator: string | null;
+    /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     */
+    login_start_uri: string | null;
     /**
      * クライアントが有効かどうか。
      */
@@ -3094,7 +3278,7 @@ export type RevokeTokenErrors = {
      * `unsupported_token_type` に到達する経路が存在しないためです。
      * クライアント認証失敗時の `invalid_client` は 401 で返却されます。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * クライアント認証に失敗した場合のエラーレスポンス (RFC 7009 Section 2.1)。
      *
@@ -3148,7 +3332,7 @@ export type IntrospectTokenErrors = {
      * 到達する経路が存在しないためです。
      * クライアント認証失敗時の `invalid_client` は 401 で返却されます。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * クライアント認証に失敗した場合のエラーレスポンス (RFC 7662 Section 2.1)。
      *
@@ -3322,7 +3506,7 @@ export type ListClientsErrors = {
      * - `page` が整数でない、または 1 未満
      * - `per_page` が整数でない、1 未満、または 100 超
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3358,7 +3542,7 @@ export type CreateClientErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3372,7 +3556,7 @@ export type CreateClientErrors = {
      * `jwks_uri` から使える公開鍵を取得できない / public client に token exchange を付けた /
      * `resource_indicator` が他のクライアントと重複する場合のエラーレスポンス。
      */
-    422: ProblemDetails;
+    422: ClientUnprocessableProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -3406,7 +3590,7 @@ export type DeleteClientErrors = {
      * パスパラメータのバリデーションエラーが発生した場合のエラーレスポンス。
      * - `client_id` が 8 文字未満、128 文字超、または `^[a-z0-9-]+$` に一致しない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3418,7 +3602,7 @@ export type DeleteClientErrors = {
     /**
      * 指定されたクライアントが存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: ClientNotFoundProblemDetails;
     /**
      * Client ID Metadata Document から作られたクライアント（`client_id_metadata_url` が入っている）は削除できない（`client-metadata-document-managed`）。
      */
@@ -3456,7 +3640,7 @@ export type GetClientErrors = {
      * パスパラメータのバリデーションエラーが発生した場合のエラーレスポンス。
      * - `client_id` が 8 文字未満、128 文字超、または `^[a-z0-9-]+$` に一致しない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3468,7 +3652,7 @@ export type GetClientErrors = {
     /**
      * 指定されたクライアントが存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: ClientNotFoundProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -3501,7 +3685,7 @@ export type UpdateClientErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3513,14 +3697,14 @@ export type UpdateClientErrors = {
     /**
      * 指定されたクライアントが存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: ClientNotFoundProblemDetails;
     /**
      * バリデーションエラーが発生した場合のエラーレスポンス。
      * secret 系と鍵系（`private_key_jwt`）の間での `token_endpoint_auth_method` 変更は受け付けない。
      * public client に token exchange のグラントタイプを付けることもできない（`client-registration-rejected`）。
      * `client_id_metadata_url` が入っているクライアントでは `is_active` だけを指定でき、それ以外の指定や空の本文は受け付けない（`client-metadata-document-managed`）。
      */
-    422: ProblemDetails;
+    422: ClientUnprocessableProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -3559,7 +3743,7 @@ export type ListOrganizationsErrors = {
      * - `page` が整数でない、または 1 未満
      * - `per_page` が整数でない、1 未満、または 100 超
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3595,7 +3779,7 @@ export type CreateOrganizationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3607,7 +3791,7 @@ export type CreateOrganizationErrors = {
     /**
      * バリデーションエラーが発生した場合のエラーレスポンス。
      */
-    422: ProblemDetails;
+    422: OrganizationNameConflictProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -3640,7 +3824,7 @@ export type GetOrganizationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3652,7 +3836,7 @@ export type GetOrganizationErrors = {
     /**
      * 指定された組織が存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -3685,7 +3869,7 @@ export type UpdateOrganizationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3697,12 +3881,12 @@ export type UpdateOrganizationErrors = {
     /**
      * 指定された組織が存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationProblemDetails;
     /**
      * バリデーションエラーが発生した場合のエラーレスポンス。
      * 一意制約違反（name が既に使用されている場合）もこのエラーとして返されます。
      */
-    422: ProblemDetails;
+    422: OrganizationNameConflictProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -3772,7 +3956,7 @@ export type ListOrganizationMembersErrors = {
     /**
      * クエリパラメータが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3817,7 +4001,7 @@ export type RemoveOrganizationMemberErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3829,12 +4013,12 @@ export type RemoveOrganizationMemberErrors = {
     /**
      * 指定された組織またはメンバーが存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationMemberProblemDetails;
     /**
      * メンバーを削除できない状態の場合のエラーレスポンス。
      * - 組織内で唯一の Owner であるメンバーは削除できません
      */
-    409: ProblemDetails;
+    409: OrganizationMemberProblemDetails;
     /**
      * 削除対象のメンバーが IdP のディレクトリ同期で管理されている場合のエラーレスポンス（`member-directory-managed`）。
      * IdP のディレクトリからユーザーを外すと、同期によって組織からも外れます。
@@ -3876,7 +4060,7 @@ export type GetOrganizationMemberErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3888,7 +4072,7 @@ export type GetOrganizationMemberErrors = {
     /**
      * 指定された組織またはメンバーが存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationMemberProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -3925,7 +4109,7 @@ export type UpdateOrganizationMemberRoleErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3937,12 +4121,12 @@ export type UpdateOrganizationMemberRoleErrors = {
     /**
      * 指定された組織またはメンバーが存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationMemberProblemDetails;
     /**
      * 競合が発生した場合のエラーレスポンス。
      * - 組織内の最後の Owner のロールを変更しようとした場合
      */
-    409: ProblemDetails;
+    409: OrganizationMemberProblemDetails;
     /**
      * バリデーションエラーが発生した場合のエラーレスポンス。
      */
@@ -3991,7 +4175,7 @@ export type ListOrganizationInvitationsErrors = {
      * - `page` が整数でない、または 1 未満
      * - `per_page` が整数でない、1 未満、または 100 超
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4036,7 +4220,7 @@ export type CreateOrganizationInvitationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4048,13 +4232,13 @@ export type CreateOrganizationInvitationErrors = {
     /**
      * 指定された組織が存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationProblemDetails;
     /**
      * 競合が発生した場合のエラーレスポンス。
      * - 既に同じメールアドレスへの有効な招待が存在する場合
      * - 既に組織のメンバーである場合
      */
-    409: ProblemDetails;
+    409: InvitationConflictProblemDetails;
     /**
      * バリデーションエラーが発生した場合のエラーレスポンス。
      */
@@ -4096,7 +4280,7 @@ export type RevokeOrganizationInvitationErrors = {
      * パスパラメータのバリデーションエラーが発生した場合のエラーレスポンス。
      * - `organization_id` または `invitation_id` が UUID 形式でない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4108,14 +4292,14 @@ export type RevokeOrganizationInvitationErrors = {
     /**
      * 指定された組織または招待が存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: InvitationNotFoundProblemDetails;
     /**
      * 招待を取り消せない状態の場合のエラーレスポンス。
      * - 既に承諾済みの招待
      * - 既に期限切れの招待
      * - 既に取消済みの招待
      */
-    409: ProblemDetails;
+    409: InvitationNotRevocableProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -4148,7 +4332,7 @@ export type CreateAdminPortalSessionErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4157,11 +4341,11 @@ export type CreateAdminPortalSessionErrors = {
      * 権限が不足している場合のエラーレスポンス。
      * - `intent` が `audit_log` で、組織が監査ログの転送を有効にしていない（`https://auth.studio.design/problems/admin/audit-forwarding-not-enabled`）
      */
-    403: ProblemDetails;
+    403: AdminPortalSessionForbiddenProblemDetails;
     /**
      * 指定された組織が存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationProblemDetails;
     /**
      * バリデーションエラーが発生した場合のエラーレスポンス。
      */
@@ -4198,7 +4382,7 @@ export type GetMyOrganizationErrors = {
     /**
      * パスパラメータ `organization_id` が UUID 形式でない場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4208,7 +4392,7 @@ export type GetMyOrganizationErrors = {
      * 情報漏洩防止のため、組織そのものが存在しないケースもこのステータスで返却します。
      * アクセストークンの `org_id` がパスの `organization_id` と一致しない（`org_id` が無い場合を含む）ときも、このステータスで返却します。
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -4243,7 +4427,7 @@ export type UpdateMyOrganizationErrors = {
      * - パスパラメータ `organization_id` が UUID 形式でない
      * - `display_name` が空文字・空白のみ・255 文字超過・文字列以外の型
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4254,7 +4438,7 @@ export type UpdateMyOrganizationErrors = {
      * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
      * - リクエストユーザーのロールが Owner / Admin / Security Admin のいずれでもない（Member）
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -4287,27 +4471,30 @@ export type SendInvitationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
     401: ProblemDetails;
     /**
-     * 権限が不足している場合のエラーレスポンス。
+     * 認可に失敗した場合のエラーレスポンス。
+     * - リクエストユーザーが対象組織のメンバーでない（`membership-required`）
+     * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
+     * - リクエストユーザーのロールが Owner / Admin のいずれでもない（`member-management-required`）
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * 指定された組織が外部プロバイダ（WorkOS）に存在しない場合のエラーレスポンス。
      * `type` は `https://auth.studio.design/problems/organization/external-organization-not-found`
      * (admin-scope の `.../problems/admin/external-organization-not-found` とは別 URI)。
      */
-    404: ProblemDetails;
+    404: OrganizationProblemDetails;
     /**
      * 競合が発生した場合のエラーレスポンス。
      * - 既に同じメールアドレスへの有効な招待が存在する場合
      * - 既に組織のメンバーである場合
      */
-    409: ProblemDetails;
+    409: InvitationConflictProblemDetails;
     /**
      * エラーが発生した場合の Problem Details (RFC 9457) レスポンス。
      */
@@ -4373,7 +4560,7 @@ export type ListMembersErrors = {
     /**
      * クエリパラメータが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4383,7 +4570,7 @@ export type ListMembersErrors = {
      * 情報漏洩防止のため、組織そのものが存在しないケースもこのステータスで返却します。
      * アクセストークンの `org_id` がパスの `organization_id` と一致しない（`org_id` が無い場合を含む）ときも、このステータスで返却します。
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -4416,7 +4603,7 @@ export type GetMemberMeErrors = {
     /**
      * パスパラメータ `organization_id` が UUID 形式でない場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4426,7 +4613,7 @@ export type GetMemberMeErrors = {
      * 情報漏洩防止のため、組織そのものが存在しないケースもこのステータスで返却します。
      * アクセストークンの `org_id` がパスの `organization_id` と一致しない（`org_id` が無い場合を含む）ときも、このステータスで返却します。
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -4464,7 +4651,7 @@ export type RemoveMemberErrors = {
      * バリデーションエラーが発生した場合のエラーレスポンス。
      * - パスパラメータ `organization_id` または `member_id` が UUID 形式でない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4475,17 +4662,17 @@ export type RemoveMemberErrors = {
      * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
      * - リクエストユーザーのロールが Owner / Admin のいずれでもない
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * 指定されたメンバーが組織内に存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationMemberProblemDetails;
     /**
      * 競合が発生した場合のエラーレスポンス。
      * - リクエストユーザーが自分自身を削除しようとした場合（`cannot-delete-self`）
      * - 組織内の最後の Owner を削除しようとした場合（`last-owner-cannot-be-removed`）
      */
-    409: ProblemDetails;
+    409: OrganizationMemberProblemDetails;
     /**
      * 削除対象のメンバーが IdP のディレクトリ同期で管理されている場合のエラーレスポンス（`member-directory-managed`）。
      * IdP のディレクトリからユーザーを外すと、同期によって組織からも外れます。
@@ -4528,7 +4715,7 @@ export type GetMemberErrors = {
      * バリデーションエラーが発生した場合のエラーレスポンス。
      * - パスパラメータ `organization_id` または `member_id` が UUID 形式でない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4539,11 +4726,11 @@ export type GetMemberErrors = {
      * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
      * - リクエストユーザーのロールが Owner / Admin のいずれでもない（`member-management-required`）
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * 指定されたメンバーが組織内に存在しない場合のエラーレスポンス（`member-not-found`）。
      */
-    404: ProblemDetails;
+    404: OrganizationMemberProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -4582,7 +4769,7 @@ export type UpdateMemberRoleErrors = {
      * - パスパラメータ `organization_id` または `member_id` が UUID 形式でない
      * - `role` が列挙値のいずれでもない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4593,16 +4780,16 @@ export type UpdateMemberRoleErrors = {
      * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
      * - リクエストユーザーが Owner でない状態で他メンバーのロールを変更しようとした（`owner-required`）
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * 指定されたメンバーが組織内に存在しない場合のエラーレスポンス。
      */
-    404: ProblemDetails;
+    404: OrganizationMemberProblemDetails;
     /**
      * 競合が発生した場合のエラーレスポンス。
      * - 組織内の最後の Owner のロールを変更しようとした場合（`last-owner-role-cannot-be-changed`）
      */
-    409: ProblemDetails;
+    409: OrganizationMemberProblemDetails;
     /**
      * 自分自身のロール変更が降格でない場合のエラーレスポンス（`self-role-change-must-be-downgrade`）。
      * - 昇格（例: Member → Admin、Admin → Owner）
@@ -4610,7 +4797,7 @@ export type UpdateMemberRoleErrors = {
      *
      * レスポンス本体に `current_role` と `requested_role` が含まれます。
      */
-    422: ProblemDetails;
+    422: SelfRoleChangeProblemDetails;
     /**
      * レート制限超過。次のリクエストまで待機してください。
      */
@@ -4645,7 +4832,7 @@ export type CreateMyAdminPortalSessionErrors = {
      * - パスパラメータ `organization_id` が UUID 形式でない
      * - `intent` が欠落、空、不正値、非文字列型
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4657,7 +4844,7 @@ export type CreateMyAdminPortalSessionErrors = {
      * - リクエストユーザーのロールが Owner / Security Admin のいずれでもない（Admin / Member）
      * - `intent` が `audit_log` で、組織が監査ログの転送を有効にしていない（`https://auth.studio.design/problems/organization/audit-forwarding-not-enabled`）
      */
-    403: ProblemDetails;
+    403: OrganizationProblemDetails;
     /**
      * 外部プロバイダ（WorkOS）に対応する組織が存在しない場合のエラーレスポンス。
      * DB 上はメンバー登録済みだが、プロバイダ側で組織レコードが削除されている等の
@@ -4665,7 +4852,7 @@ export type CreateMyAdminPortalSessionErrors = {
      * `type` は `https://auth.studio.design/problems/organization/external-organization-not-found`
      * (admin-scope の `.../problems/admin/external-organization-not-found` とは別 URI)。
      */
-    404: ProblemDetails;
+    404: OrganizationProblemDetails;
     /**
      * バリデーションエラーが発生した場合のエラーレスポンス。
      */
@@ -4706,7 +4893,7 @@ export type CheckSsoEnforcementErrors = {
     /**
      * リクエストパラメータが不正
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * クライアント認証失敗
      */
