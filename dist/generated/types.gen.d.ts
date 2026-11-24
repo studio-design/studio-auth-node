@@ -75,18 +75,20 @@ export type ProblemDetails = {
      * ログ検索用の参照 ID。付与されない場合は `null` になります（キー自体は常に存在します）。
      */
     log_reference: string | null;
-    /**
-     * バリデーション失敗時のみ付与される、フィールド名をキーとしたエラーメッセージ配列のマップ。
-     * 機械可読な用途には `invalid_params` を使用してください。
-     */
-    errors?: {
-        [key: string]: Array<string>;
-    };
-    /**
-     * バリデーション失敗時のみ付与される、失敗したパラメータの一覧。
-     */
-    invalid_params?: Array<InvalidParam>;
+    errors?: ValidationErrorMessages;
+    invalid_params?: InvalidParamList;
     [key: string]: unknown;
+};
+/**
+ * リクエストのバリデーション失敗 (`type: https://auth.studio.design/problems/validation-error`) を表す Problem Details。
+ * 共通の `ProblemDetails` に加え、`errors` と `invalid_params` を常に返却します。
+ *
+ * URL のパーセントエンコードが不正な場合など、リクエストを解釈できずに棄却したときの 400 は
+ * `type: about:blank` の汎用 Problem Details で返り、この形式には従いません。
+ */
+export type ValidationProblemDetails = ProblemDetails & {
+    errors: ValidationErrorMessages;
+    invalid_params: InvalidParamList;
 };
 export type TokenRequest = ({
     grant_type: 'authorization_code';
@@ -682,6 +684,11 @@ export type Client = {
      */
     readonly client_id_metadata_url: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。
      */
     is_active: boolean;
@@ -913,6 +920,12 @@ export type AdminClientCreateRequest = {
      */
     resource_indicator?: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL（オプション）。
+     * 絶対 URL で、認可サーバーが https を必須にしている環境では https に限ります。フラグメントとユーザー情報（`user@`）は含められません。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri?: string | null;
+    /**
      * `client_type: public` では `none` が必須（省略できない）、`confidential` では `none` を指定できない。
      * `none` ではクライアントシークレットを発行せず、`jwks` / `jwks_uri` も指定できない。
      */
@@ -1001,6 +1014,10 @@ export type AdminClientCreatedResponse = {
      */
     readonly client_id_metadata_url: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。
      */
     is_active: boolean;
@@ -1078,6 +1095,11 @@ export type AdminClientUpdateRequest = {
      * `null` または空文字を指定すると既定の application に戻します。既定の application の識別子は指定できません。
      */
     idp_application_id?: string | null;
+    /**
+     * このクライアントのアプリでログインを始めるページの URL。`null` を指定すると登録を削除します。
+     * 絶対 URL で、認可サーバーが https を必須にしている環境では https に限ります。フラグメントとユーザー情報（`user@`）は含められません。
+     */
+    login_start_uri?: string | null;
 };
 /**
  * 組織登録リクエスト。
@@ -1667,6 +1689,13 @@ export declare const IdpAuthorizeErrorCode: {
  */
 export type IdpAuthorizeErrorCode = typeof IdpAuthorizeErrorCode[keyof typeof IdpAuthorizeErrorCode];
 /**
+ * フィールド名をキーとした、バリデーションエラーメッセージ配列のマップ。
+ * 機械可読な用途には `invalid_params` を使用してください。
+ */
+export type ValidationErrorMessages = {
+    [key: string]: Array<string>;
+};
+/**
  * バリデーションに失敗したパラメータ 1 件分の情報。
  * RFC 9457 の拡張メンバー `invalid_params` の要素として返却されます。
  */
@@ -1680,6 +1709,10 @@ export type InvalidParam = {
      */
     reason: string;
 };
+/**
+ * バリデーションに失敗したパラメータの一覧。
+ */
+export type InvalidParamList = Array<InvalidParam>;
 /**
  * Subject Identifier タイプ (OIDC Core 1.0 Section 8)。
  * - `public`: すべての RP に同一の `sub` を返す
@@ -2217,6 +2250,11 @@ export type ClientWritable = {
      */
     resource_indicator: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。
      */
     is_active: boolean;
@@ -2291,6 +2329,10 @@ export type AdminClientCreatedResponseWritable = {
      * このクライアントのアクセストークンを受け取る資源サーバの URI（RFC 8707）。登録していないクライアントでは `null`。
      */
     resource_indicator: string | null;
+    /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     */
+    login_start_uri: string | null;
     /**
      * クライアントが有効かどうか。
      */
@@ -3094,7 +3136,7 @@ export type RevokeTokenErrors = {
      * `unsupported_token_type` に到達する経路が存在しないためです。
      * クライアント認証失敗時の `invalid_client` は 401 で返却されます。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * クライアント認証に失敗した場合のエラーレスポンス (RFC 7009 Section 2.1)。
      *
@@ -3148,7 +3190,7 @@ export type IntrospectTokenErrors = {
      * 到達する経路が存在しないためです。
      * クライアント認証失敗時の `invalid_client` は 401 で返却されます。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * クライアント認証に失敗した場合のエラーレスポンス (RFC 7662 Section 2.1)。
      *
@@ -3322,7 +3364,7 @@ export type ListClientsErrors = {
      * - `page` が整数でない、または 1 未満
      * - `per_page` が整数でない、1 未満、または 100 超
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3358,7 +3400,7 @@ export type CreateClientErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3406,7 +3448,7 @@ export type DeleteClientErrors = {
      * パスパラメータのバリデーションエラーが発生した場合のエラーレスポンス。
      * - `client_id` が 8 文字未満、128 文字超、または `^[a-z0-9-]+$` に一致しない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3456,7 +3498,7 @@ export type GetClientErrors = {
      * パスパラメータのバリデーションエラーが発生した場合のエラーレスポンス。
      * - `client_id` が 8 文字未満、128 文字超、または `^[a-z0-9-]+$` に一致しない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3501,7 +3543,7 @@ export type UpdateClientErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3559,7 +3601,7 @@ export type ListOrganizationsErrors = {
      * - `page` が整数でない、または 1 未満
      * - `per_page` が整数でない、1 未満、または 100 超
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3595,7 +3637,7 @@ export type CreateOrganizationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3640,7 +3682,7 @@ export type GetOrganizationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3685,7 +3727,7 @@ export type UpdateOrganizationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3772,7 +3814,7 @@ export type ListOrganizationMembersErrors = {
     /**
      * クエリパラメータが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3817,7 +3859,7 @@ export type RemoveOrganizationMemberErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3876,7 +3918,7 @@ export type GetOrganizationMemberErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3925,7 +3967,7 @@ export type UpdateOrganizationMemberRoleErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -3991,7 +4033,7 @@ export type ListOrganizationInvitationsErrors = {
      * - `page` が整数でない、または 1 未満
      * - `per_page` が整数でない、1 未満、または 100 超
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4036,7 +4078,7 @@ export type CreateOrganizationInvitationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4096,7 +4138,7 @@ export type RevokeOrganizationInvitationErrors = {
      * パスパラメータのバリデーションエラーが発生した場合のエラーレスポンス。
      * - `organization_id` または `invitation_id` が UUID 形式でない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4148,7 +4190,7 @@ export type CreateAdminPortalSessionErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4198,7 +4240,7 @@ export type GetMyOrganizationErrors = {
     /**
      * パスパラメータ `organization_id` が UUID 形式でない場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4243,7 +4285,7 @@ export type UpdateMyOrganizationErrors = {
      * - パスパラメータ `organization_id` が UUID 形式でない
      * - `display_name` が空文字・空白のみ・255 文字超過・文字列以外の型
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4287,7 +4329,7 @@ export type SendInvitationErrors = {
     /**
      * リクエストが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4373,7 +4415,7 @@ export type ListMembersErrors = {
     /**
      * クエリパラメータが不正な場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4416,7 +4458,7 @@ export type GetMemberMeErrors = {
     /**
      * パスパラメータ `organization_id` が UUID 形式でない場合のエラーレスポンス。
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4464,7 +4506,7 @@ export type RemoveMemberErrors = {
      * バリデーションエラーが発生した場合のエラーレスポンス。
      * - パスパラメータ `organization_id` または `member_id` が UUID 形式でない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4528,7 +4570,7 @@ export type GetMemberErrors = {
      * バリデーションエラーが発生した場合のエラーレスポンス。
      * - パスパラメータ `organization_id` または `member_id` が UUID 形式でない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4582,7 +4624,7 @@ export type UpdateMemberRoleErrors = {
      * - パスパラメータ `organization_id` または `member_id` が UUID 形式でない
      * - `role` が列挙値のいずれでもない
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4645,7 +4687,7 @@ export type CreateMyAdminPortalSessionErrors = {
      * - パスパラメータ `organization_id` が UUID 形式でない
      * - `intent` が欠落、空、不正値、非文字列型
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * 認証に失敗した場合のエラーレスポンス。
      */
@@ -4706,7 +4748,7 @@ export type CheckSsoEnforcementErrors = {
     /**
      * リクエストパラメータが不正
      */
-    400: ProblemDetails;
+    400: ValidationProblemDetails;
     /**
      * クライアント認証失敗
      */
