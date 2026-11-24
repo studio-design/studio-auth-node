@@ -682,6 +682,11 @@ export type Client = {
      */
     readonly client_id_metadata_url: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。
      */
     is_active: boolean;
@@ -913,6 +918,12 @@ export type AdminClientCreateRequest = {
      */
     resource_indicator?: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL（オプション）。
+     * 絶対 URL で、認可サーバーが https を必須にしている環境では https に限ります。フラグメントとユーザー情報（`user@`）は含められません。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri?: string | null;
+    /**
      * `client_type: public` では `none` が必須（省略できない）、`confidential` では `none` を指定できない。
      * `none` ではクライアントシークレットを発行せず、`jwks` / `jwks_uri` も指定できない。
      */
@@ -1001,6 +1012,10 @@ export type AdminClientCreatedResponse = {
      */
     readonly client_id_metadata_url: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。
      */
     is_active: boolean;
@@ -1078,6 +1093,11 @@ export type AdminClientUpdateRequest = {
      * `null` または空文字を指定すると既定の application に戻します。既定の application の識別子は指定できません。
      */
     idp_application_id?: string | null;
+    /**
+     * このクライアントのアプリでログインを始めるページの URL。`null` を指定すると登録を削除します。
+     * 絶対 URL で、認可サーバーが https を必須にしている環境では https に限ります。フラグメントとユーザー情報（`user@`）は含められません。
+     */
+    login_start_uri?: string | null;
 };
 /**
  * 組織登録リクエスト。
@@ -2217,6 +2237,11 @@ export type ClientWritable = {
      */
     resource_indicator: string | null;
     /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     * OpenID Connect の `initiate_login_uri` ではなく、アプリの通常のページを指します。
+     */
+    login_start_uri: string | null;
+    /**
      * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。
      */
     is_active: boolean;
@@ -2291,6 +2316,10 @@ export type AdminClientCreatedResponseWritable = {
      * このクライアントのアクセストークンを受け取る資源サーバの URI（RFC 8707）。登録していないクライアントでは `null`。
      */
     resource_indicator: string | null;
+    /**
+     * このクライアントのアプリでログインを始めるページの URL。登録していないクライアントでは `null`。
+     */
+    login_start_uri: string | null;
     /**
      * クライアントが有効かどうか。
      */
