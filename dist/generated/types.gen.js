@@ -158,6 +158,17 @@ export const OauthAuthorizeErrorCode = {
     INVALID_TARGET: 'invalid_target'
 };
 /**
+ * 認可リクエストの `scope` が不正な理由。
+ * - `missing_openid`: `openid` が含まれていない。
+ * - `unsupported`: サポートしていない値が含まれている。
+ * - `offline_not_allowed`: このクライアントには `offline_access` が許可されていない。
+ */
+export const OauthScopeViolation = {
+    MISSING_OPENID: 'missing_openid',
+    UNSUPPORTED: 'unsupported',
+    OFFLINE_NOT_ALLOWED: 'offline_not_allowed'
+};
+/**
  * IdP (WorkOS) からの `/oauth/callback` 応答で `?error=` クエリパラメータに設定されるエラーコード
  * (RFC 6749 Section 4.1.2.1)。`/oauth/authorize` が本実装から返すエラーコード
  * (`OidcAuthorizeErrorCode` / `OauthAuthorizeErrorCode`) とは emit 元が異なるため別 enum として定義。
