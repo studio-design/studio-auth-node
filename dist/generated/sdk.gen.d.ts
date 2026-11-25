@@ -96,9 +96,13 @@ export declare const initiateAuthorization: <ThrowOnError extends boolean = fals
  * redirect_uri へ `error=login_required` を返します。クライアントは新しい認可リクエスト（新しい `state`・
  * PKCE・`nonce`）からやり直してください。能動認証時刻を検証できない場合は `error=server_error` を返します。
  *
+ * 認可リクエストが期限切れだった場合は IdP の認可コードを交換しません。認可サーバの設定で許可された
+ * クライアントに限り、今も登録されている redirect_uri へ `error=studio_authorization_request_expired` を返し、
+ * それ以外は 400 のエラーページを返します。
+ *
  * **処理フロー**:
  * 1. IdP から `code` と `state` を受け取る
- * 2. `state` を検証し、対応する認可リクエストを特定
+ * 2. `state` を検証し、対応する認可リクエストを特定（期限切れなら `studio_authorization_request_expired` または 400）
  * 3. IdP の認可コードを検証
  * 4. SSO 強制組織で非SSO認証だった場合: upstream セッションを終了し、SSO 再ログインへリダイレクト
  * 5. 能動認証時刻を `max_age` とセッションの全体上限の小さい方で検証（不足なら upstream セッションの終了を試みて `login_required`、検証不能なら `server_error`）
