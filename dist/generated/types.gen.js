@@ -59,6 +59,7 @@ export const TokenType = { BEARER: 'Bearer' };
  *
  * 認可サーバーはこのヒントを参考にトークン検索を最適化できますが、
  * ヒントと異なる種類のトークンであっても処理を試みます。
+ * 列挙値以外のヒントはエラーにせず、指定が無いものとして扱います (RFC 7009 Section 2.2)。
  *
  * - `access_token`: 短寿命のリソースアクセス用 Bearer トークン
  * - `refresh_token`: 長寿命のアクセストークン再発行用トークン
@@ -156,6 +157,17 @@ export const OauthAuthorizeErrorCode = {
     UNSUPPORTED_RESPONSE_TYPE: 'unsupported_response_type',
     UNAUTHORIZED_CLIENT: 'unauthorized_client',
     INVALID_TARGET: 'invalid_target'
+};
+/**
+ * 認可リクエストの `scope` が不正な理由。
+ * - `missing_openid`: `openid` が含まれていない。
+ * - `unsupported`: サポートしていない値が含まれている。
+ * - `offline_not_allowed`: このクライアントには `offline_access` が許可されていない。
+ */
+export const OauthScopeViolation = {
+    MISSING_OPENID: 'missing_openid',
+    UNSUPPORTED: 'unsupported',
+    OFFLINE_NOT_ALLOWED: 'offline_not_allowed'
 };
 /**
  * IdP (WorkOS) からの `/oauth/callback` 応答で `?error=` クエリパラメータに設定されるエラーコード
