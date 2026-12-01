@@ -59,6 +59,7 @@ export const TokenType = { BEARER: 'Bearer' };
  *
  * 認可サーバーはこのヒントを参考にトークン検索を最適化できますが、
  * ヒントと異なる種類のトークンであっても処理を試みます。
+ * 列挙値以外のヒントはエラーにせず、指定が無いものとして扱います (RFC 7009 Section 2.2)。
  *
  * - `access_token`: 短寿命のリソースアクセス用 Bearer トークン
  * - `refresh_token`: 長寿命のアクセストークン再発行用トークン
@@ -69,7 +70,7 @@ export const TokenTypeHint = { ACCESS_TOKEN: 'access_token', REFRESH_TOKEN: 'ref
  *
  * - `invalid_request`: リクエストに必須パラメータが不足、無効なパラメータ値、重複パラメータ、または不正な形式。Token Exchange グラントでは、リクエストの形式不正に加え、`subject_token` が無効・期限切れ・このクライアント宛でない、またはユーザーの同意や所属が失われた場合 (RFC 8693 Section 2.2.2)
  * - `invalid_client`: クライアント認証失敗（未知のクライアント、認証情報なし、サポートされていない認証方式）
- * - `invalid_grant`: 認可コードまたはリフレッシュトークンが無効、期限切れ、失効、`redirect_uri` 不一致、または別クライアントに発行された
+ * - `invalid_grant`: 認可コードまたはリフレッシュトークンが無効、期限切れ、失効、`redirect_uri` 不一致、または別クライアントに発行された。同意が必要なクライアントでは、`resource` を伴わずに発行された認可コード・リフレッシュトークンも含む
  * - `unauthorized_client`: 認証されたクライアントがこのグラントタイプを使用する権限がない。Token Exchange グラントでは、クライアントに資源サーバ（`resource_indicator`）が登録されていない場合も含む
  * - `unsupported_grant_type`: 認可サーバーがこのグラントタイプをサポートしていない
  * - `invalid_scope`: 要求されたスコープが無効、未知、不正、または元の認可範囲を超過
@@ -113,8 +114,8 @@ export const IntrospectErrorCode = { INVALID_REQUEST: 'invalid_request', INVALID
  * `unsupported_response_type` など) は本実装では 422 Problem Details として
  * `application/problem+json` 形式で返され、`OauthAuthorizeErrorCode` を参照してください。
  *
- * いずれも `prompt=none` が指定されたときにのみ返されます。`prompt=none` でなければ、
- * 対話が必要な状況では認可サーバがそのための画面を表示します。
+ * `login_required` / `interaction_required` / `consent_required` は `prompt=none` が指定されたときにのみ
+ * 返されます。`prompt=none` でなければ、対話が必要な状況では認可サーバがそのための画面を表示します。
  *
  * - `login_required`: 対話的な**認証**が必要だが `prompt=none` のため実行できない
  * (OIDC Core Section 3.1.2.6)。セッションが無い場合、トークンをバインドする organization で
@@ -133,11 +134,17 @@ export const IntrospectErrorCode = { INVALID_REQUEST: 'invalid_request', INVALID
  * (OIDC Core Section 3.1.2.6)。同意が必要なクライアントで、そのユーザーがまだ同意していないか、
  * 同意済みの範囲を超える scope を要求した場合に返します。`prompt=none` でなければ、
  * 認可サーバが同意画面を表示します
+ * - `unauthorized_client`: 同意が必要な事前登録クライアント（`token_endpoint_auth_method=none`）の認可が、
+ * この環境では現在無効になっている場合に返します。他の検証をすべて通った要求にだけ、`prompt` に関係なく
+ * 返します。同じ環境で URL 形式の `client_id`（Client ID Metadata Document）は 400、`resource` を指定した要求は
+ * 422 の `invalid_target` になり、この値には到達しません。`authorization_code` grant が登録されていない
+ * 場合の `unauthorized_client` は 422 Problem Details（`OauthAuthorizeErrorCode`）です
  */
 export const OidcAuthorizeErrorCode = {
     LOGIN_REQUIRED: 'login_required',
     INTERACTION_REQUIRED: 'interaction_required',
-    CONSENT_REQUIRED: 'consent_required'
+    CONSENT_REQUIRED: 'consent_required',
+    UNAUTHORIZED_CLIENT: 'unauthorized_client'
 };
 /**
  * `/oauth/authorize` が 422 Problem Details (`application/problem+json`) のレスポンスボディで
@@ -156,6 +163,17 @@ export const OauthAuthorizeErrorCode = {
     UNSUPPORTED_RESPONSE_TYPE: 'unsupported_response_type',
     UNAUTHORIZED_CLIENT: 'unauthorized_client',
     INVALID_TARGET: 'invalid_target'
+};
+/**
+ * 認可リクエストの `scope` が不正な理由。
+ * - `missing_openid`: `openid` が含まれていない。
+ * - `unsupported`: サポートしていない値が含まれている。
+ * - `offline_not_allowed`: このクライアントには `offline_access` が許可されていない。
+ */
+export const OauthScopeViolation = {
+    MISSING_OPENID: 'missing_openid',
+    UNSUPPORTED: 'unsupported',
+    OFFLINE_NOT_ALLOWED: 'offline_not_allowed'
 };
 /**
  * IdP (WorkOS) からの `/oauth/callback` 応答で `?error=` クエリパラメータに設定されるエラーコード
