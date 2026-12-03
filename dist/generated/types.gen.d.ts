@@ -2417,6 +2417,16 @@ export type OrganizationAuthenticationPolicy = {
     mfa_required: boolean;
 };
 /**
+ * 組織の認証ポリシー更新リクエスト。
+ */
+export type AdminOrganizationAuthenticationPolicyUpdateRequest = {
+    /**
+     * `true` なら、この組織を選んで SSO 以外の方法でログインするメンバーに MFA を必須にします。
+     * 真偽値だけを受け付けます（`"true"` や `1` は 400 になります）。
+     */
+    mfa_required: boolean;
+};
+/**
  * 組織のドメイン認証の集約ステータス。
  * - `verified`: 認証済みドメインが 1 つ以上存在する
  * - `pending`: 申請中ドメインのみ存在する
@@ -4576,6 +4586,51 @@ export type GetOrganizationAuthenticationPolicyResponses = {
     200: OrganizationAuthenticationPolicy;
 };
 export type GetOrganizationAuthenticationPolicyResponse = GetOrganizationAuthenticationPolicyResponses[keyof GetOrganizationAuthenticationPolicyResponses];
+export type UpdateOrganizationAuthenticationPolicyData = {
+    body: AdminOrganizationAuthenticationPolicyUpdateRequest;
+    path: {
+        /**
+         * 組織識別子（UUID形式）。
+         */
+        organization_id: string;
+    };
+    query?: never;
+    url: '/admin/organizations/{organization_id}/authentication-policy';
+};
+export type UpdateOrganizationAuthenticationPolicyErrors = {
+    /**
+     * リクエストが不正な場合のエラーレスポンス。
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 権限が不足している場合のエラーレスポンス。
+     */
+    403: ProblemDetails;
+    /**
+     * 指定された組織が存在しない場合のエラーレスポンス。
+     */
+    404: OrganizationProblemDetails;
+    /**
+     * レート制限超過。次のリクエストまで待機してください。
+     */
+    429: RateLimitProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+export type UpdateOrganizationAuthenticationPolicyError = UpdateOrganizationAuthenticationPolicyErrors[keyof UpdateOrganizationAuthenticationPolicyErrors];
+export type UpdateOrganizationAuthenticationPolicyResponses = {
+    /**
+     * 認証ポリシーの更新に成功した場合のレスポンス。
+     */
+    200: OrganizationAuthenticationPolicy;
+};
+export type UpdateOrganizationAuthenticationPolicyResponse = UpdateOrganizationAuthenticationPolicyResponses[keyof UpdateOrganizationAuthenticationPolicyResponses];
 export type GetMyOrganizationData = {
     body?: never;
     path: {
