@@ -579,6 +579,27 @@ export const getOrganizationAuthenticationPolicy = (options) => (options.client 
     ...options
 });
 /**
+ * 組織の認証ポリシー更新
+ *
+ * 指定された組織の認証ポリシー（MFA を必須にするか）を切り替えます。
+ *
+ * 値は認証基盤に書き込みます。このサーバーには保存しません。応答の `mfa_required` は認証基盤が確定した値です。
+ *
+ * MFA を必須にしても、既存のセッションと発行済みのトークンは失効しません。MFA が求められるのは、メンバーが次に
+ * SSO 以外の方法でログイン（再認証を含む）したときです。
+ *
+ * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ */
+export const updateOrganizationAuthenticationPolicy = (options) => (options.client ?? client).patch({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/organizations/{organization_id}/authentication-policy',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+/**
  * 自分が所属する組織情報取得（組織メンバー向け）
  *
  * 認証済みユーザーが所属する組織の詳細情報（name・display_name・状態フラグ等）を取得します。
