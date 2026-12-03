@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, type Options as Options2, type RequestResult, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { CheckSsoEnforcementData, CheckSsoEnforcementErrors, CheckSsoEnforcementResponses, CreateAdminPortalSessionData, CreateAdminPortalSessionErrors, CreateAdminPortalSessionResponses, CreateClientData, CreateClientErrors, CreateClientResponses, CreateMyAdminPortalSessionData, CreateMyAdminPortalSessionErrors, CreateMyAdminPortalSessionResponses, CreateOrganizationData, CreateOrganizationErrors, CreateOrganizationInvitationData, CreateOrganizationInvitationErrors, CreateOrganizationInvitationResponses, CreateOrganizationResponses, DeleteClientData, DeleteClientErrors, DeleteClientResponses, EndSessionData, EndSessionErrors, EndSessionPostData, EndSessionPostErrors, EndSessionPostResponses, EndSessionResponses, GetClientData, GetClientErrors, GetClientResponses, GetHealthStatusData, GetHealthStatusErrors, GetHealthStatusResponses, GetJwksData, GetJwksErrors, GetJwksResponses, GetMemberData, GetMemberErrors, GetMemberMeData, GetMemberMeErrors, GetMemberMeResponses, GetMemberResponses, GetMyOrganizationData, GetMyOrganizationErrors, GetMyOrganizationResponses, GetOAuthAuthorizationServerMetadataData, GetOAuthAuthorizationServerMetadataErrors, GetOAuthAuthorizationServerMetadataResponses, GetOpenIdConfigurationData, GetOpenIdConfigurationErrors, GetOpenIdConfigurationResponses, GetOrganizationData, GetOrganizationErrors, GetOrganizationMemberData, GetOrganizationMemberErrors, GetOrganizationMemberResponses, GetOrganizationResponses, GetServiceInfoData, GetServiceInfoErrors, GetServiceInfoResponses, GetUserinfoData, GetUserinfoErrors, GetUserinfoResponses, HandleIdpCallbackData, HandleIdpCallbackErrors, InitiateAuthorizationData, InitiateAuthorizationErrors, IntrospectTokenData, IntrospectTokenErrors, IntrospectTokenResponses, IssueTokensData, IssueTokensErrors, IssueTokensResponses, ListClientsData, ListClientsErrors, ListClientsResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListOrganizationInvitationsData, ListOrganizationInvitationsErrors, ListOrganizationInvitationsResponses, ListOrganizationMembersData, ListOrganizationMembersErrors, ListOrganizationMembersResponses, ListOrganizationsData, ListOrganizationsErrors, ListOrganizationsResponses, PostUserinfoData, PostUserinfoErrors, PostUserinfoResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, RemoveOrganizationMemberData, RemoveOrganizationMemberErrors, RemoveOrganizationMemberResponses, RevokeOrganizationInvitationData, RevokeOrganizationInvitationErrors, RevokeOrganizationInvitationResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, SendInvitationData, SendInvitationErrors, SendInvitationResponses, UpdateClientData, UpdateClientErrors, UpdateClientResponses, UpdateMemberRoleData, UpdateMemberRoleErrors, UpdateMemberRoleResponses, UpdateMyOrganizationData, UpdateMyOrganizationErrors, UpdateMyOrganizationResponses, UpdateOrganizationData, UpdateOrganizationErrors, UpdateOrganizationMemberRoleData, UpdateOrganizationMemberRoleErrors, UpdateOrganizationMemberRoleResponses, UpdateOrganizationResponses } from './types.gen';
+import type { CheckSsoEnforcementData, CheckSsoEnforcementErrors, CheckSsoEnforcementResponses, CreateAdminPortalSessionData, CreateAdminPortalSessionErrors, CreateAdminPortalSessionResponses, CreateClientData, CreateClientErrors, CreateClientResponses, CreateMyAdminPortalSessionData, CreateMyAdminPortalSessionErrors, CreateMyAdminPortalSessionResponses, CreateOrganizationData, CreateOrganizationErrors, CreateOrganizationInvitationData, CreateOrganizationInvitationErrors, CreateOrganizationInvitationResponses, CreateOrganizationResponses, DeleteClientData, DeleteClientErrors, DeleteClientResponses, EndSessionData, EndSessionErrors, EndSessionPostData, EndSessionPostErrors, EndSessionPostResponses, EndSessionResponses, GetClientData, GetClientErrors, GetClientResponses, GetHealthStatusData, GetHealthStatusErrors, GetHealthStatusResponses, GetJwksData, GetJwksErrors, GetJwksResponses, GetMemberData, GetMemberErrors, GetMemberMeData, GetMemberMeErrors, GetMemberMeResponses, GetMemberResponses, GetMyOrganizationData, GetMyOrganizationErrors, GetMyOrganizationResponses, GetOAuthAuthorizationServerMetadataData, GetOAuthAuthorizationServerMetadataErrors, GetOAuthAuthorizationServerMetadataResponses, GetOpenIdConfigurationData, GetOpenIdConfigurationErrors, GetOpenIdConfigurationResponses, GetOrganizationAuthenticationPolicyData, GetOrganizationAuthenticationPolicyErrors, GetOrganizationAuthenticationPolicyResponses, GetOrganizationData, GetOrganizationErrors, GetOrganizationMemberData, GetOrganizationMemberErrors, GetOrganizationMemberResponses, GetOrganizationResponses, GetServiceInfoData, GetServiceInfoErrors, GetServiceInfoResponses, GetUserinfoData, GetUserinfoErrors, GetUserinfoResponses, HandleIdpCallbackData, HandleIdpCallbackErrors, InitiateAuthorizationData, InitiateAuthorizationErrors, IntrospectTokenData, IntrospectTokenErrors, IntrospectTokenResponses, IssueTokensData, IssueTokensErrors, IssueTokensResponses, ListClientsData, ListClientsErrors, ListClientsResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListOrganizationInvitationsData, ListOrganizationInvitationsErrors, ListOrganizationInvitationsResponses, ListOrganizationMembersData, ListOrganizationMembersErrors, ListOrganizationMembersResponses, ListOrganizationsData, ListOrganizationsErrors, ListOrganizationsResponses, PostUserinfoData, PostUserinfoErrors, PostUserinfoResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, RemoveOrganizationMemberData, RemoveOrganizationMemberErrors, RemoveOrganizationMemberResponses, RevokeOrganizationInvitationData, RevokeOrganizationInvitationErrors, RevokeOrganizationInvitationResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, SendInvitationData, SendInvitationErrors, SendInvitationResponses, UpdateClientData, UpdateClientErrors, UpdateClientResponses, UpdateMemberRoleData, UpdateMemberRoleErrors, UpdateMemberRoleResponses, UpdateMyOrganizationData, UpdateMyOrganizationErrors, UpdateMyOrganizationResponses, UpdateOrganizationData, UpdateOrganizationErrors, UpdateOrganizationMemberRoleData, UpdateOrganizationMemberRoleErrors, UpdateOrganizationMemberRoleResponses, UpdateOrganizationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -107,9 +107,13 @@ export const initiateAuthorization = <ThrowOnError extends boolean = false>(opti
  * redirect_uri へ `error=login_required` を返します。クライアントは新しい認可リクエスト（新しい `state`・
  * PKCE・`nonce`）からやり直してください。能動認証時刻を検証できない場合は `error=server_error` を返します。
  *
+ * 認可リクエストが期限切れだった場合は IdP の認可コードを交換しません。認可サーバの設定で許可された
+ * クライアントに限り、今も登録されている redirect_uri へ `error=studio_authorization_request_expired` を返し、
+ * それ以外は 400 のエラーページを返します。
+ *
  * **処理フロー**:
  * 1. IdP から `code` と `state` を受け取る
- * 2. `state` を検証し、対応する認可リクエストを特定
+ * 2. `state` を検証し、対応する認可リクエストを特定（期限切れなら `studio_authorization_request_expired` または 400）
  * 3. IdP の認可コードを検証
  * 4. SSO 強制組織で非SSO認証だった場合: upstream セッションを終了し、SSO 再ログインへリダイレクト
  * 5. 能動認証時刻を `max_age` とセッションの全体上限の小さい方で検証（不足なら upstream セッションの終了を試みて `login_required`、検証不能なら `server_error`）
@@ -135,7 +139,7 @@ export const handleIdpCallback = <ThrowOnError extends boolean = false>(options?
  * - `client_secret_basic` — HTTP `Authorization: Basic` ヘッダー。**生成 SDK のデフォルト**として扱われます (`ClientBasicAuth`)
  * - `client_secret_post` — `Authorization` ヘッダーを送らず、本文に `client_id` / `client_secret` を含めます。SDK 経由で使う場合は Basic 認証設定を無効化してください
  * - `private_key_jwt` (RFC 7521 / RFC 7523) — `Authorization` ヘッダーを送らず、本文に `client_id` / `client_assertion_type` / `client_assertion` を含めます
- * - `none` (public client、RFC 7591 §2) — `Authorization` ヘッダーを送らず、本文に `client_id` だけを含めます。認可サーバーで MCP クライアントを有効にしている場合だけ受け付け、無効なら `client_secret` / `client_assertion` の欠落で `400` になります。`Authorization` ヘッダーを送った要求は、空の secret の Basic でも public として扱いません
+ * - `none` (public client、RFC 7591 §2) — `Authorization` ヘッダーを送らず、本文に `client_id` だけを含めます。認可サーバーで MCP クライアントを有効にしている場合だけ受け付け、無効なら資格情報の欠落として `401` の `invalid_client` になります。`Authorization` ヘッダーを送った要求は、空の secret の Basic でも public として扱いません
  *
  * OAS では `ClientBasicAuth` と、認証ヘッダーを送らない代替（空の要件 `{}`）を security として宣言しています（`client_secret_post` / `private_key_jwt` / `none` は本文経由のため OAS の securityScheme では表現できませんが、サーバー側で受け付けます）。
  */
@@ -606,6 +610,21 @@ export const createAdminPortalSession = <ThrowOnError extends boolean = false>(o
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * 組織の認証ポリシー取得
+ *
+ * 指定された組織の認証ポリシー（MFA を必須にするか）を取得します。
+ *
+ * 値は認証基盤からリクエストのたびに読み取ります。このサーバーには保存しません。
+ *
+ * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ */
+export const getOrganizationAuthenticationPolicy = <ThrowOnError extends boolean = false>(options: Options<GetOrganizationAuthenticationPolicyData, ThrowOnError>): RequestResult<GetOrganizationAuthenticationPolicyResponses, GetOrganizationAuthenticationPolicyErrors, ThrowOnError> => (options.client ?? client).get<GetOrganizationAuthenticationPolicyResponses, GetOrganizationAuthenticationPolicyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/organizations/{organization_id}/authentication-policy',
+    ...options
 });
 
 /**
