@@ -322,6 +322,40 @@ export type ServiceUnavailableProblemDetails = ProblemDetails & {
      */
     upstream: string;
 };
+/**
+ * `/oauth/callback` の 403 の Problem Details。
+ * 共通の `ProblemDetails` に加え、ログインを拒否した理由 `callback_error` を常に返却します。
+ */
+export type CallbackProblemDetails = ProblemDetails & {
+    /**
+     * ログインを拒否した理由。`user_disabled`（アカウントが無効化されている）か
+     * `account_conflict`（同じメールアドレスの別アカウントがある）。
+     * 値は今後増えることがあります。
+     */
+    callback_error: string;
+};
+/**
+ * ブラウザ向けエンドポイント（`/oauth/authorize`・`/oauth/callback`・`/oauth/logout`）の 400 の Problem Details。
+ * 共通の `ProblemDetails` に加え、エラーに応じて次の拡張メンバーを返却します（いずれも該当するエラーのときだけ）。
+ * パラメータの検証エラー（`type: https://auth.studio.design/problems/validation-error`）は `errors` と `invalid_params` を返却します。
+ */
+export type LocalErrorProblemDetails = ProblemDetails & {
+    /**
+     * `/oauth/authorize` で Client ID Metadata Document を使えなかったとき
+     * （`type: https://auth.studio.design/problems/invalid-client`）の、`client_id` のホスト。
+     */
+    client_id_host?: string;
+    /**
+     * `/oauth/callback` でログインを完了できなかった理由（`type: https://auth.studio.design/problems/callback/<callback_error>`）。
+     * 値は今後増えることがあります。
+     */
+    callback_error?: string;
+    /**
+     * `/oauth/logout` で `id_token_hint` か `post_logout_redirect_uri` を受け付けなかった理由
+     * （`malformed`・`invalid_audience`・`not_registered` など）。値は今後増えることがあります。
+     */
+    error_reason?: string;
+};
 export type TokenRequest = ({
     grant_type: 'authorization_code';
 } | {
@@ -2492,6 +2526,16 @@ export type OrganizationUpdateRequest = {
     display_name?: string;
 };
 /**
+ * 自組織の認証ポリシー更新リクエスト。
+ */
+export type OrganizationAuthenticationPolicyUpdateRequest = {
+    /**
+     * `true` なら、この組織を選んで SSO 以外の方法でログインするメンバーに MFA を必須にします。
+     * 真偽値だけを受け付けます（`"true"` や `1` は 400 になります）。
+     */
+    mfa_required: boolean;
+};
+/**
  * OAuth 2.0 クライアント情報。
  * 認可サーバーに登録されたクライアントアプリケーションを表します。
  */
@@ -3193,9 +3237,24 @@ export type InitiateAuthorizationData = {
 };
 export type InitiateAuthorizationErrors = {
     /**
-     * エラー情報を含むHTMLページ
+     * クライアントの redirect_uri にエラーを返せない場合（パラメータ検証エラーなど）のエラー応答。
+     * `Accept` に応じて HTML のエラーページか Problem Details (RFC 9457) を返します。
+     *
+     * 次のいずれかに当たると `application/problem+json`、それ以外は `text/html` を返します。
+     * - `Accept` の最優先が JSON 系の media type
+     * - `Accept` が無い、または `**` だけ
+     * - `Accept` のどこかに `application/json` か `application/problem+json` を含む
+     *
+     * 例えば `text/html, application/json` は Problem Details、`text/html, **` は HTML です。
+     *
+     * パラメータの検証エラーは `type` が `https://auth.studio.design/problems/validation-error` で、
+     * `errors` と `invalid_params` を返します。それ以外はエラーごとの `type` と、エラーに応じた
+     * 拡張メンバー（`callback_error`、`error_reason`、`client_id_host`）を返します。
+     *
+     * 問い合わせには `trace_id`（32 桁の小文字 16 進数）を使ってください。HTML のエラーページにも常に表示します。
+     * `correlation_id` は、クライアントが `X-Client-Request-ID` ヘッダーを送ったときだけ値が入ります。
      */
-    400: string;
+    400: LocalErrorProblemDetails;
     /**
      * 認可リクエストを処理できない場合のエラーレスポンス。
      */
@@ -3245,13 +3304,39 @@ export type HandleIdpCallbackData = {
 };
 export type HandleIdpCallbackErrors = {
     /**
-     * エラー情報を含むHTMLページ
+     * クライアントの redirect_uri にエラーを返せない場合（パラメータ検証エラーなど）のエラー応答。
+     * `Accept` に応じて HTML のエラーページか Problem Details (RFC 9457) を返します。
+     *
+     * 次のいずれかに当たると `application/problem+json`、それ以外は `text/html` を返します。
+     * - `Accept` の最優先が JSON 系の media type
+     * - `Accept` が無い、または `**` だけ
+     * - `Accept` のどこかに `application/json` か `application/problem+json` を含む
+     *
+     * 例えば `text/html, application/json` は Problem Details、`text/html, **` は HTML です。
+     *
+     * パラメータの検証エラーは `type` が `https://auth.studio.design/problems/validation-error` で、
+     * `errors` と `invalid_params` を返します。それ以外はエラーごとの `type` と、エラーに応じた
+     * 拡張メンバー（`callback_error`、`error_reason`、`client_id_host`）を返します。
+     *
+     * 問い合わせには `trace_id`（32 桁の小文字 16 進数）を使ってください。HTML のエラーページにも常に表示します。
+     * `correlation_id` は、クライアントが `X-Client-Request-ID` ヘッダーを送ったときだけ値が入ります。
      */
-    400: string;
+    400: LocalErrorProblemDetails;
     /**
-     * エラー情報を含むHTMLページ
+     * ログインを拒否したときのエラー応答（アカウントの無効化、同じメールアドレスの別アカウント）。
+     * `Accept` に応じて HTML のエラーページか Problem Details (RFC 9457) を返します。
+     *
+     * 次のいずれかに当たると `application/problem+json`、それ以外は `text/html` を返します。
+     * - `Accept` の最優先が JSON 系の media type
+     * - `Accept` が無い、または `**` だけ
+     * - `Accept` のどこかに `application/json` か `application/problem+json` を含む
+     *
+     * 例えば `text/html, application/json` は Problem Details、`text/html, **` は HTML です。
+     *
+     * 問い合わせには `trace_id`（32 桁の小文字 16 進数）を使ってください。HTML のエラーページにも常に表示します。
+     * `correlation_id` は、クライアントが `X-Client-Request-ID` ヘッダーを送ったときだけ値が入ります。
      */
-    403: string;
+    403: CallbackProblemDetails;
     /**
      * サーバー内部エラー。
      */
@@ -3609,9 +3694,24 @@ export type EndSessionData = {
 };
 export type EndSessionErrors = {
     /**
-     * エラー情報を含むHTMLページ
+     * クライアントの redirect_uri にエラーを返せない場合（パラメータ検証エラーなど）のエラー応答。
+     * `Accept` に応じて HTML のエラーページか Problem Details (RFC 9457) を返します。
+     *
+     * 次のいずれかに当たると `application/problem+json`、それ以外は `text/html` を返します。
+     * - `Accept` の最優先が JSON 系の media type
+     * - `Accept` が無い、または `**` だけ
+     * - `Accept` のどこかに `application/json` か `application/problem+json` を含む
+     *
+     * 例えば `text/html, application/json` は Problem Details、`text/html, **` は HTML です。
+     *
+     * パラメータの検証エラーは `type` が `https://auth.studio.design/problems/validation-error` で、
+     * `errors` と `invalid_params` を返します。それ以外はエラーごとの `type` と、エラーに応じた
+     * 拡張メンバー（`callback_error`、`error_reason`、`client_id_host`）を返します。
+     *
+     * 問い合わせには `trace_id`（32 桁の小文字 16 進数）を使ってください。HTML のエラーページにも常に表示します。
+     * `correlation_id` は、クライアントが `X-Client-Request-ID` ヘッダーを送ったときだけ値が入ります。
      */
-    400: string;
+    400: LocalErrorProblemDetails;
     /**
      * サーバー内部エラー。
      */
@@ -3638,9 +3738,24 @@ export type EndSessionPostData = {
 };
 export type EndSessionPostErrors = {
     /**
-     * エラー情報を含むHTMLページ
+     * クライアントの redirect_uri にエラーを返せない場合（パラメータ検証エラーなど）のエラー応答。
+     * `Accept` に応じて HTML のエラーページか Problem Details (RFC 9457) を返します。
+     *
+     * 次のいずれかに当たると `application/problem+json`、それ以外は `text/html` を返します。
+     * - `Accept` の最優先が JSON 系の media type
+     * - `Accept` が無い、または `**` だけ
+     * - `Accept` のどこかに `application/json` か `application/problem+json` を含む
+     *
+     * 例えば `text/html, application/json` は Problem Details、`text/html, **` は HTML です。
+     *
+     * パラメータの検証エラーは `type` が `https://auth.studio.design/problems/validation-error` で、
+     * `errors` と `invalid_params` を返します。それ以外はエラーごとの `type` と、エラーに応じた
+     * 拡張メンバー（`callback_error`、`error_reason`、`client_id_host`）を返します。
+     *
+     * 問い合わせには `trace_id`（32 桁の小文字 16 進数）を使ってください。HTML のエラーページにも常に表示します。
+     * `correlation_id` は、クライアントが `X-Client-Request-ID` ヘッダーを送ったときだけ値が入ります。
      */
-    400: string;
+    400: LocalErrorProblemDetails;
     /**
      * サーバー内部エラー。
      */
@@ -5138,6 +5253,97 @@ export type CreateMyAdminPortalSessionResponses = {
     201: AdminPortalSessionCreatedResponse;
 };
 export type CreateMyAdminPortalSessionResponse = CreateMyAdminPortalSessionResponses[keyof CreateMyAdminPortalSessionResponses];
+export type GetMyOrganizationAuthenticationPolicyData = {
+    body?: never;
+    path: {
+        /**
+         * 組織識別子（UUID形式）。
+         */
+        organization_id: string;
+    };
+    query?: never;
+    url: '/organizations/{organization_id}/authentication-policy';
+};
+export type GetMyOrganizationAuthenticationPolicyErrors = {
+    /**
+     * リクエストが不正な場合のエラーレスポンス。
+     * - パスパラメータ `organization_id` が UUID 形式でない
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 認可に失敗した場合のエラーレスポンス。
+     * - リクエストユーザーが対象組織のメンバーでない（情報漏洩防止のため組織不存在も同ステータス）
+     * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
+     * - リクエストユーザーのロールが Owner / Security Admin のいずれでもない（Admin / Member。`https://auth.studio.design/problems/organization/authentication-policy-management-required`）
+     */
+    403: OrganizationProblemDetails;
+    /**
+     * レート制限超過。次のリクエストまで待機してください。
+     */
+    429: RateLimitProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+export type GetMyOrganizationAuthenticationPolicyError = GetMyOrganizationAuthenticationPolicyErrors[keyof GetMyOrganizationAuthenticationPolicyErrors];
+export type GetMyOrganizationAuthenticationPolicyResponses = {
+    /**
+     * 認証ポリシーの取得に成功した場合のレスポンス。
+     */
+    200: OrganizationAuthenticationPolicy;
+};
+export type GetMyOrganizationAuthenticationPolicyResponse = GetMyOrganizationAuthenticationPolicyResponses[keyof GetMyOrganizationAuthenticationPolicyResponses];
+export type UpdateMyOrganizationAuthenticationPolicyData = {
+    body: OrganizationAuthenticationPolicyUpdateRequest;
+    path: {
+        /**
+         * 組織識別子（UUID形式）。
+         */
+        organization_id: string;
+    };
+    query?: never;
+    url: '/organizations/{organization_id}/authentication-policy';
+};
+export type UpdateMyOrganizationAuthenticationPolicyErrors = {
+    /**
+     * リクエストが不正な場合のエラーレスポンス。
+     * - パスパラメータ `organization_id` が UUID 形式でない
+     * - `mfa_required` が欠落、または真偽値でない
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 認可に失敗した場合のエラーレスポンス。
+     * - リクエストユーザーが対象組織のメンバーでない（情報漏洩防止のため組織不存在も同ステータス）
+     * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
+     * - リクエストユーザーのロールが Owner / Security Admin のいずれでもない（Admin / Member。`https://auth.studio.design/problems/organization/authentication-policy-management-required`）
+     */
+    403: OrganizationProblemDetails;
+    /**
+     * レート制限超過。次のリクエストまで待機してください。
+     */
+    429: RateLimitProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+export type UpdateMyOrganizationAuthenticationPolicyError = UpdateMyOrganizationAuthenticationPolicyErrors[keyof UpdateMyOrganizationAuthenticationPolicyErrors];
+export type UpdateMyOrganizationAuthenticationPolicyResponses = {
+    /**
+     * 認証ポリシーの更新に成功した場合のレスポンス。
+     */
+    200: OrganizationAuthenticationPolicy;
+};
+export type UpdateMyOrganizationAuthenticationPolicyResponse = UpdateMyOrganizationAuthenticationPolicyResponses[keyof UpdateMyOrganizationAuthenticationPolicyResponses];
 export type CheckSsoEnforcementData = {
     body?: never;
     path?: never;
