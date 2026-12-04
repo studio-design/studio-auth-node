@@ -788,6 +788,47 @@ export const createMyAdminPortalSession = (options) => (options.client ?? client
     }
 });
 /**
+ * 自組織の認証ポリシー取得（組織メンバー向け）
+ *
+ * 認証済みユーザーが所属する組織の認証ポリシー（MFA を必須にするか）を取得します。
+ *
+ * 値は認証基盤からリクエストのたびに読み取ります。このサーバーには保存しません。
+ *
+ * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
+ * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
+ * Admin / Member ロールは 403 を返します。
+ * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ */
+export const getMyOrganizationAuthenticationPolicy = (options) => (options.client ?? client).get({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/organizations/{organization_id}/authentication-policy',
+    ...options
+});
+/**
+ * 自組織の認証ポリシー更新（組織メンバー向け）
+ *
+ * 認証済みユーザーが所属する組織の認証ポリシー（MFA を必須にするか）を切り替えます。
+ *
+ * 値は認証基盤に書き込みます。このサーバーには保存しません。応答の `mfa_required` は認証基盤が確定した値です。
+ *
+ * MFA を必須にしても、既存のセッションと発行済みのトークンは失効しません。MFA が求められるのは、メンバーが次に
+ * SSO 以外の方法でログイン（再認証を含む）したときです。
+ *
+ * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
+ * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
+ * Admin / Member ロールは 403 を返します。
+ * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ */
+export const updateMyOrganizationAuthenticationPolicy = (options) => (options.client ?? client).patch({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/organizations/{organization_id}/authentication-policy',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+/**
  * SSO 強制判定エンドポイント
  *
  * リソースサーバーが、指定されたメールアドレスまたはユーザーIDに対して
