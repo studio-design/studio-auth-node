@@ -2492,6 +2492,16 @@ export type OrganizationUpdateRequest = {
     display_name?: string;
 };
 /**
+ * 自組織の認証ポリシー更新リクエスト。
+ */
+export type OrganizationAuthenticationPolicyUpdateRequest = {
+    /**
+     * `true` なら、この組織を選んで SSO 以外の方法でログインするメンバーに MFA を必須にします。
+     * 真偽値だけを受け付けます（`"true"` や `1` は 400 になります）。
+     */
+    mfa_required: boolean;
+};
+/**
  * OAuth 2.0 クライアント情報。
  * 認可サーバーに登録されたクライアントアプリケーションを表します。
  */
@@ -5138,6 +5148,97 @@ export type CreateMyAdminPortalSessionResponses = {
     201: AdminPortalSessionCreatedResponse;
 };
 export type CreateMyAdminPortalSessionResponse = CreateMyAdminPortalSessionResponses[keyof CreateMyAdminPortalSessionResponses];
+export type GetMyOrganizationAuthenticationPolicyData = {
+    body?: never;
+    path: {
+        /**
+         * 組織識別子（UUID形式）。
+         */
+        organization_id: string;
+    };
+    query?: never;
+    url: '/organizations/{organization_id}/authentication-policy';
+};
+export type GetMyOrganizationAuthenticationPolicyErrors = {
+    /**
+     * リクエストが不正な場合のエラーレスポンス。
+     * - パスパラメータ `organization_id` が UUID 形式でない
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 認可に失敗した場合のエラーレスポンス。
+     * - リクエストユーザーが対象組織のメンバーでない（情報漏洩防止のため組織不存在も同ステータス）
+     * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
+     * - リクエストユーザーのロールが Owner / Security Admin のいずれでもない（Admin / Member。`https://auth.studio.design/problems/organization/authentication-policy-management-required`）
+     */
+    403: OrganizationProblemDetails;
+    /**
+     * レート制限超過。次のリクエストまで待機してください。
+     */
+    429: RateLimitProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+export type GetMyOrganizationAuthenticationPolicyError = GetMyOrganizationAuthenticationPolicyErrors[keyof GetMyOrganizationAuthenticationPolicyErrors];
+export type GetMyOrganizationAuthenticationPolicyResponses = {
+    /**
+     * 認証ポリシーの取得に成功した場合のレスポンス。
+     */
+    200: OrganizationAuthenticationPolicy;
+};
+export type GetMyOrganizationAuthenticationPolicyResponse = GetMyOrganizationAuthenticationPolicyResponses[keyof GetMyOrganizationAuthenticationPolicyResponses];
+export type UpdateMyOrganizationAuthenticationPolicyData = {
+    body: OrganizationAuthenticationPolicyUpdateRequest;
+    path: {
+        /**
+         * 組織識別子（UUID形式）。
+         */
+        organization_id: string;
+    };
+    query?: never;
+    url: '/organizations/{organization_id}/authentication-policy';
+};
+export type UpdateMyOrganizationAuthenticationPolicyErrors = {
+    /**
+     * リクエストが不正な場合のエラーレスポンス。
+     * - パスパラメータ `organization_id` が UUID 形式でない
+     * - `mfa_required` が欠落、または真偽値でない
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 認可に失敗した場合のエラーレスポンス。
+     * - リクエストユーザーが対象組織のメンバーでない（情報漏洩防止のため組織不存在も同ステータス）
+     * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
+     * - リクエストユーザーのロールが Owner / Security Admin のいずれでもない（Admin / Member。`https://auth.studio.design/problems/organization/authentication-policy-management-required`）
+     */
+    403: OrganizationProblemDetails;
+    /**
+     * レート制限超過。次のリクエストまで待機してください。
+     */
+    429: RateLimitProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+export type UpdateMyOrganizationAuthenticationPolicyError = UpdateMyOrganizationAuthenticationPolicyErrors[keyof UpdateMyOrganizationAuthenticationPolicyErrors];
+export type UpdateMyOrganizationAuthenticationPolicyResponses = {
+    /**
+     * 認証ポリシーの更新に成功した場合のレスポンス。
+     */
+    200: OrganizationAuthenticationPolicy;
+};
+export type UpdateMyOrganizationAuthenticationPolicyResponse = UpdateMyOrganizationAuthenticationPolicyResponses[keyof UpdateMyOrganizationAuthenticationPolicyResponses];
 export type CheckSsoEnforcementData = {
     body?: never;
     path?: never;
