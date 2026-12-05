@@ -2648,6 +2648,46 @@ export type OrganizationUpdateRequest = {
 };
 
 /**
+ * ロールから決まる、この組織で自分にできること。各操作のエンドポイントが施行する規則と同じものから作ります。
+ * 最後の Owner の保護、自分自身の削除の禁止、ディレクトリ同期で管理されたメンバー、監査ログ転送の有無のように、実行時の状態で決まる制約は含みません。
+ * それらによる拒否は、各操作のエンドポイントのエラーレスポンスを参照してください。
+ */
+export type OrganizationMemberCapabilities = {
+    /**
+     * 招待で付けられるロール。空なら招待できません。
+     */
+    invitable_roles: Array<OrganizationRole>;
+    /**
+     * 組織から削除できる他のメンバーのロール。空なら削除できません。
+     */
+    removable_roles: Array<OrganizationRole>;
+    /**
+     * 他のメンバーに付けられるロール（Owner への昇格を含む）。空なら他のメンバーのロールを変更できません。
+     */
+    assignable_roles: Array<OrganizationRole>;
+    /**
+     * 自分のロールを変更できる先。降格だけが許され、空なら変更できません。
+     */
+    self_assignable_roles: Array<OrganizationRole>;
+    /**
+     * 組織の表示名（`display_name`）を更新できるか。
+     */
+    can_update_profile: boolean;
+    /**
+     * Admin Portal の発行と認証ポリシーの取得・更新ができるか。
+     */
+    can_manage_security: boolean;
+};
+
+/**
+ * 自分自身の組織メンバー情報の取得エンドポイントが返す組織メンバー情報。
+ * 一覧と共通の `OrganizationMember` フィールドに加え、この組織で自分にできること（`capabilities`）を含みます。
+ */
+export type OrganizationMemberMe = OrganizationMember & {
+    capabilities: OrganizationMemberCapabilities;
+};
+
+/**
  * 自組織の認証ポリシー更新リクエスト。
  */
 export type OrganizationAuthenticationPolicyUpdateRequest = {
@@ -5360,7 +5400,7 @@ export type GetMemberMeResponses = {
     /**
      * 認証済みユーザーの組織メンバー情報の取得に成功した場合のレスポンス。
      */
-    200: OrganizationMember;
+    200: OrganizationMemberMe;
 };
 
 export type GetMemberMeResponse = GetMemberMeResponses[keyof GetMemberMeResponses];
