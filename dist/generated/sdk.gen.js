@@ -86,7 +86,7 @@ export const initiateAuthorization = (options) => (options.client ?? client).get
  *
  * 認可リクエストが期限切れだった場合は IdP の認可コードを交換しません。認可サーバの設定で許可された
  * クライアントに限り、今も登録されている redirect_uri へ `error=studio_authorization_request_expired` を返し、
- * それ以外は 400 のエラーページを返します。
+ * それ以外は 400 を返します（`Accept` に応じて HTML のエラーページか Problem Details）。
  *
  * **処理フロー**:
  * 1. IdP から `code` と `state` を受け取る
@@ -114,7 +114,7 @@ export const handleIdpCallback = (options) => (options?.client ?? client).get({ 
  *
  * - `client_secret_basic` — HTTP `Authorization: Basic` ヘッダー。**生成 SDK のデフォルト**として扱われます (`ClientBasicAuth`)
  * - `client_secret_post` — `Authorization` ヘッダーを送らず、本文に `client_id` / `client_secret` を含めます。SDK 経由で使う場合は Basic 認証設定を無効化してください
- * - `private_key_jwt` (RFC 7521 / RFC 7523) — `Authorization` ヘッダーを送らず、本文に `client_id` / `client_assertion_type` / `client_assertion` を含めます
+ * - `private_key_jwt` (RFC 7521 / RFC 7523) — `Authorization` ヘッダーを送らず、本文に `client_assertion_type` / `client_assertion` を含めます。`client_id` は省略でき、省略すると `client_assertion` の `sub` でクライアントを特定します。`client_assertion` が 8,192 バイトを超える場合は省略できません。送る場合は、前後の空白を除いた値が `sub` と同じ文字列である必要があります。
  * - `none` (public client、RFC 7591 §2) — `Authorization` ヘッダーを送らず、本文に `client_id` だけを含めます。認可サーバーで MCP クライアントを有効にしている場合だけ受け付け、無効なら資格情報の欠落として `401` の `invalid_client` になります。`Authorization` ヘッダーを送った要求は、空の secret の Basic でも public として扱いません
  *
  * OAS では `ClientBasicAuth` と、認証ヘッダーを送らない代替（空の要件 `{}`）を security として宣言しています（`client_secret_post` / `private_key_jwt` / `none` は本文経由のため OAS の securityScheme では表現できませんが、サーバー側で受け付けます）。
@@ -184,7 +184,7 @@ export const postUserinfo = (options) => (options?.client ?? client).post({
  *
  * **認証方式**（いずれかひとつ。両方を送ると `400`）:
  * - `client_secret_basic` — HTTP Basic 認証 (`Authorization: Basic`)。RFC 6749 Section 2.3.1 に従い、`client_id:client_secret` を Base64 エンコードして送信
- * - `private_key_jwt` (RFC 7521 / RFC 7523) — 本文に `client_id` / `client_assertion_type` / `client_assertion` を含める。OAS では `ClientBasicAuth` のみを security として宣言しています（本文経由の方式は securityScheme で表現できませんが、サーバー側で受け付けます）
+ * - `private_key_jwt` (RFC 7521 / RFC 7523) — 本文に `client_assertion_type` / `client_assertion` を含める。`client_id` は省略でき、省略すると `client_assertion` の `sub` でクライアントを特定します。`client_assertion` が 8,192 バイトを超える場合は省略できません。送る場合は、前後の空白を除いた値が `sub` と同じ文字列である必要があります。OAS では `ClientBasicAuth` のみを security として宣言しています（本文経由の方式は securityScheme で表現できませんが、サーバー側で受け付けます）
  *
  * クライアント認証をしない public client（`token_endpoint_auth_method` が `none`。URL を `client_id` にする
  * Client ID Metadata Document のクライアントを含む）は、このエンドポイントを使えません（`client_id` だけの要求は `401`）。
@@ -219,7 +219,7 @@ export const revokeToken = (options) => (options.client ?? client).post({
  *
  * **認証方式**（いずれかひとつ。両方を送ると `400`）:
  * - `client_secret_basic` — HTTP Basic 認証 (`Authorization: Basic`)。RFC 6749 Section 2.3.1 に従い、`client_id:client_secret` を Base64 エンコードして送信
- * - `private_key_jwt` (RFC 7521 / RFC 7523) — 本文に `client_id` / `client_assertion_type` / `client_assertion` を含める。OAS では `ClientBasicAuth` のみを security として宣言しています（本文経由の方式は securityScheme で表現できませんが、サーバー側で受け付けます）
+ * - `private_key_jwt` (RFC 7521 / RFC 7523) — 本文に `client_assertion_type` / `client_assertion` を含める。`client_id` は省略でき、省略すると `client_assertion` の `sub` でクライアントを特定します。`client_assertion` が 8,192 バイトを超える場合は省略できません。送る場合は、前後の空白を除いた値が `sub` と同じ文字列である必要があります。OAS では `ClientBasicAuth` のみを security として宣言しています（本文経由の方式は securityScheme で表現できませんが、サーバー側で受け付けます）
  * - トークンスキャン攻撃を防ぐため、認証なしでのアクセスは許可されません
  *
  * **注意事項**:
@@ -781,6 +781,47 @@ export const updateMemberRole = (options) => (options.client ?? client).patch({
 export const createMyAdminPortalSession = (options) => (options.client ?? client).post({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/organizations/{organization_id}/admin-portal-sessions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+/**
+ * 自組織の認証ポリシー取得（組織メンバー向け）
+ *
+ * 認証済みユーザーが所属する組織の認証ポリシー（MFA を必須にするか）を取得します。
+ *
+ * 値は認証基盤からリクエストのたびに読み取ります。このサーバーには保存しません。
+ *
+ * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
+ * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
+ * Admin / Member ロールは 403 を返します。
+ * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ */
+export const getMyOrganizationAuthenticationPolicy = (options) => (options.client ?? client).get({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/organizations/{organization_id}/authentication-policy',
+    ...options
+});
+/**
+ * 自組織の認証ポリシー更新（組織メンバー向け）
+ *
+ * 認証済みユーザーが所属する組織の認証ポリシー（MFA を必須にするか）を切り替えます。
+ *
+ * 値は認証基盤に書き込みます。このサーバーには保存しません。応答の `mfa_required` は認証基盤が確定した値です。
+ *
+ * MFA を必須にしても、既存のセッションと発行済みのトークンは失効しません。MFA が求められるのは、メンバーが次に
+ * SSO 以外の方法でログイン（再認証を含む）したときです。
+ *
+ * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
+ * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
+ * Admin / Member ロールは 403 を返します。
+ * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ */
+export const updateMyOrganizationAuthenticationPolicy = (options) => (options.client ?? client).patch({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/organizations/{organization_id}/authentication-policy',
     ...options,
     headers: {
         'Content-Type': 'application/json',
