@@ -332,7 +332,11 @@ export const createClient = (options) => (options.client ?? client).post({
  *
  * 指定された OAuth 2.0 クライアントを削除します。
  *
- * **警告**: この操作は取り消せません。削除されたクライアントに関連するトークンは無効化されます。
+ * **警告**: この操作は取り消せません。このクライアントの設定に加えて、このクライアントに発行したリフレッシュトークン・認可コード・認可リクエスト・組織選択の記録（交換済み・処理済み・期限切れのものも含む）と、ユーザーの同意記録が削除されます。以後このクライアントではトークンを取得・更新できません。ユーザーのログイン状態（SSO セッション）と、他のクライアントに発行したトークンには影響しません。
+ *
+ * クライアントを削除しても、発行済みのアクセストークン（JWT）は一律には失効しません。`aud` が削除したクライアントの `client_id` であるトークンは、`/oauth/userinfo` と Admin / Organization API の audience 検査で拒否されます。それ以外のトークンと introspection は、他の検査（署名、有効期限、ユーザーと組織所属の状態）を通る間、有効期限まで有効として扱われ得ます。
+ *
+ * 一時的に止めたいだけなら、削除ではなく `PATCH /admin/clients/{client_id}` に `{"is_active": false}` を送って無効化してください。
  *
  * `client_id_metadata_url` が入っているクライアントは削除できません（422 `client-metadata-document-managed`）。
  *
@@ -637,6 +641,26 @@ export const updateMyOrganization = (options) => (options.client ?? client).patc
     }
 });
 /**
+ * 保留中の招待一覧取得（組織メンバー向け）
+ *
+ * 組織の Owner または Admin が、自組織の保留中（未受諾・未失効・期限内）の招待をページネーション付きで取得します。
+ *
+ * 一覧に含まれるのは、リクエストユーザーのロールで招待できるロールの招待だけです（招待の作成と同じ規則）。
+ * - Owner には `owner`, `admin`, `security_admin`, `member` の招待が含まれます
+ * - Admin には `admin`, `security_admin`, `member` の招待が含まれます（`owner` の招待は含まれません）
+ *
+ * `meta.total` は絞り込み後の件数です。並びは作成の新しい順です。
+ *
+ * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
+ * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
+ * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ */
+export const listInvitations = (options) => (options.client ?? client).get({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/organizations/{organization_id}/invitations',
+    ...options
+});
+/**
  * 組織Adminによるメンバー招待
  *
  * 組織の Owner または Admin が、自組織にメンバーを招待します。
@@ -662,6 +686,26 @@ export const sendInvitation = (options) => (options.client ?? client).post({
     }
 });
 /**
+ * 招待取消（組織メンバー向け）
+ *
+ * 組織の Owner または Admin が、自組織の保留中の招待を取り消します。
+ *
+ * 取り消せるのは、リクエストユーザーのロールで招待できるロールの招待だけです（招待の作成と同じ規則）。
+ * - Owner は `owner`, `admin`, `security_admin`, `member` の招待を取り消し可能
+ * - Admin は `admin`, `security_admin`, `member` の招待を取り消し可能（`owner` の招待は 403、`invitation-revocation-not-permitted`）
+ *
+ * ロールの判定は招待の状態より先に行うため、取り消せないロールの招待は状態によらず 403 を返します。
+ *
+ * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
+ * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
+ * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ */
+export const revokeInvitation = (options) => (options.client ?? client).delete({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/organizations/{organization_id}/invitations/{invitation_id}',
+    ...options
+});
+/**
  * 組織メンバー一覧取得（組織メンバー向け）
  *
  * 組織メンバー自身が、自分の所属組織のメンバー一覧をページネーション付きで取得します。
@@ -682,7 +726,7 @@ export const listMembers = (options) => (options.client ?? client).get({
 /**
  * 自分自身の組織メンバー情報取得（組織メンバー向け）
  *
- * 認証済みユーザー自身の組織メンバー情報（ロール・アバター・最終アクセス・ドメイン分類等）を取得します。
+ * 認証済みユーザー自身の組織メンバー情報（ロール・アバター・最終アクセス・ドメイン分類等）と、この組織で自分にできること（`capabilities`）を取得します。
  *
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です（ロール不問）。
