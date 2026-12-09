@@ -1676,6 +1676,36 @@ export type AdminPortalSessionCreatedResponse = {
 };
 
 /**
+ * ユーザーの MFA リセットリクエスト。
+ */
+export type AdminUserMfaResetRequest = {
+    /**
+     * 対象ユーザーのメールアドレス（studio-auth が最後のログインで記録したもの）。
+     */
+    email: string;
+    /**
+     * 本人確認の記録を残したサポートチケットの番号。監査ログに記録されます。
+     * チケット番号だけを入れ、氏名・電話番号などの個人情報を入れないでください。
+     */
+    reference: string;
+};
+
+/**
+ * ユーザーの MFA リセット成功レスポンス。
+ */
+export type AdminUserMfaResetResponse = {
+    /**
+     * 対象ユーザーの識別子（UUID形式）。監査ログと突き合わせるときに使います。
+     */
+    user_id: string;
+    /**
+     * 削除した第 2 要素の数。リクエストの途中で既に無くなっていた要素も含みます。
+     * 0 の場合は、要素が登録されていなかったか、指定したユーザーが意図した相手ではない可能性があります。
+     */
+    removed_second_factors: number;
+};
+
+/**
  * 組織Adminによるメンバー招待リクエスト。
  */
 export type OrganizationInvitationCreateRequest = {
@@ -2645,6 +2675,57 @@ export type OrganizationUpdateRequest = {
      * 組織のヘッダー表示用の人間向け名称。
      */
     display_name?: string;
+};
+
+/**
+ * 組織の保留中の招待一覧レスポンス（ページネーション付き）。
+ */
+export type OrganizationInvitationListResponse = {
+    /**
+     * 保留中の招待の配列。`status` は常に `pending` です。
+     */
+    data: Array<OrganizationInvitation>;
+    meta: PaginationMeta;
+};
+
+/**
+ * ロールから決まる、この組織で自分にできること。各操作のエンドポイントが施行する規則と同じものから作ります。
+ * 最後の Owner の保護、自分自身の削除の禁止、ディレクトリ同期で管理されたメンバー、監査ログ転送の有無のように、実行時の状態で決まる制約は含みません。
+ * それらによる拒否は、各操作のエンドポイントのエラーレスポンスを参照してください。
+ */
+export type OrganizationMemberCapabilities = {
+    /**
+     * 招待で付けられるロール。空なら招待できません。
+     */
+    invitable_roles: Array<OrganizationRole>;
+    /**
+     * 組織から削除できる他のメンバーのロール。空なら削除できません。
+     */
+    removable_roles: Array<OrganizationRole>;
+    /**
+     * 他のメンバーに付けられるロール（Owner への昇格を含む）。空なら他のメンバーのロールを変更できません。
+     */
+    assignable_roles: Array<OrganizationRole>;
+    /**
+     * 自分のロールを変更できる先。降格だけが許され、空なら変更できません。
+     */
+    self_assignable_roles: Array<OrganizationRole>;
+    /**
+     * 組織の表示名（`display_name`）を更新できるか。
+     */
+    can_update_profile: boolean;
+    /**
+     * Admin Portal の発行と認証ポリシーの取得・更新ができるか。
+     */
+    can_manage_security: boolean;
+};
+
+/**
+ * 自分自身の組織メンバー情報の取得エンドポイントが返す組織メンバー情報。
+ * 一覧と共通の `OrganizationMember` フィールドに加え、この組織で自分にできること（`capabilities`）を含みます。
+ */
+export type OrganizationMemberMe = OrganizationMember & {
+    capabilities: OrganizationMemberCapabilities;
 };
 
 /**
@@ -5076,6 +5157,57 @@ export type UpdateOrganizationAuthenticationPolicyResponses = {
 
 export type UpdateOrganizationAuthenticationPolicyResponse = UpdateOrganizationAuthenticationPolicyResponses[keyof UpdateOrganizationAuthenticationPolicyResponses];
 
+export type ResetUserMfaData = {
+    body: AdminUserMfaResetRequest;
+    path?: never;
+    query?: never;
+    url: '/admin/users/mfa-resets';
+};
+
+export type ResetUserMfaErrors = {
+    /**
+     * リクエストが不正な場合のエラーレスポンス。
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 権限が不足している場合のエラーレスポンス。
+     */
+    403: ProblemDetails;
+    /**
+     * メールアドレスに一致する有効なユーザーが存在しない場合のエラーレスポンス。
+     * `type` は `https://auth.studio.design/problems/admin/user-not-found`。
+     */
+    404: ProblemDetails;
+    /**
+     * バリデーションエラーが発生した場合のエラーレスポンス。
+     */
+    422: ProblemDetails;
+    /**
+     * レート制限超過。次のリクエストまで待機してください。
+     */
+    429: RateLimitProblemDetails;
+    /**
+     * 第 2 要素の一覧または削除に失敗した場合のエラーレスポンス。
+     * 一部の要素だけが削除されている場合があります。`retryable` が `true` なら同じリクエストを再送してください。
+     */
+    500: InternalErrorProblemDetails;
+};
+
+export type ResetUserMfaError = ResetUserMfaErrors[keyof ResetUserMfaErrors];
+
+export type ResetUserMfaResponses = {
+    /**
+     * 第 2 要素の削除に成功した場合のレスポンス（削除した要素が 0 件の場合も含む）。
+     */
+    200: AdminUserMfaResetResponse;
+};
+
+export type ResetUserMfaResponse = ResetUserMfaResponses[keyof ResetUserMfaResponses];
+
 export type GetMyOrganizationData = {
     body?: never;
     path: {
@@ -5175,6 +5307,63 @@ export type UpdateMyOrganizationResponses = {
 
 export type UpdateMyOrganizationResponse = UpdateMyOrganizationResponses[keyof UpdateMyOrganizationResponses];
 
+export type ListInvitationsData = {
+    body?: never;
+    path: {
+        /**
+         * 組織識別子（UUID形式）。
+         */
+        organization_id: string;
+    };
+    query?: {
+        /**
+         * 取得するページ番号（1始まり）。
+         */
+        page?: number;
+        /**
+         * 1ページあたりの取得件数。
+         */
+        per_page?: number;
+    };
+    url: '/organizations/{organization_id}/invitations';
+};
+
+export type ListInvitationsErrors = {
+    /**
+     * バリデーションエラーが発生した場合のエラーレスポンス。
+     * - パスパラメータ `organization_id` が UUID 形式でない
+     * - `page` が整数でない、または 1 未満
+     * - `per_page` が整数でない、1 未満、または 100 超
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 認可に失敗した場合のエラーレスポンス。
+     * - リクエストユーザーが対象組織のメンバーでない（`membership-required`）
+     * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
+     * - リクエストユーザーのロールが Owner / Admin のいずれでもない（`member-management-required`）
+     */
+    403: OrganizationProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+
+export type ListInvitationsError = ListInvitationsErrors[keyof ListInvitationsErrors];
+
+export type ListInvitationsResponses = {
+    /**
+     * 保留中の招待一覧の取得に成功した場合のレスポンス。
+     */
+    200: OrganizationInvitationListResponse;
+};
+
+export type ListInvitationsResponse = ListInvitationsResponses[keyof ListInvitationsResponses];
+
 export type SendInvitationData = {
     body: OrganizationInvitationCreateRequest;
     path: {
@@ -5231,6 +5420,71 @@ export type SendInvitationResponses = {
 };
 
 export type SendInvitationResponse = SendInvitationResponses[keyof SendInvitationResponses];
+
+export type RevokeInvitationData = {
+    body?: never;
+    path: {
+        /**
+         * 組織識別子（UUID形式）。
+         */
+        organization_id: string;
+        /**
+         * 招待識別子（UUID形式）。
+         */
+        invitation_id: string;
+    };
+    query?: never;
+    url: '/organizations/{organization_id}/invitations/{invitation_id}';
+};
+
+export type RevokeInvitationErrors = {
+    /**
+     * パスパラメータのバリデーションエラーが発生した場合のエラーレスポンス。
+     * - `organization_id` または `invitation_id` が UUID 形式でない
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 認可に失敗した場合のエラーレスポンス。
+     * - リクエストユーザーが対象組織のメンバーでない、またはロール変更・削除の処理中である（`membership-required`）
+     * - アクセストークンの `org_id` がパスの `organization_id` と一致しない、または `org_id` が無い（`membership-required`）
+     * - リクエストユーザーのロールが Owner / Admin のいずれでもない（`member-management-required`）
+     * - リクエストユーザーのロールでは、その招待のロールを招待できない（`invitation-revocation-not-permitted`。`current_role` を返します）
+     */
+    403: OrganizationProblemDetails;
+    /**
+     * 指定された招待が組織内に存在しない場合のエラーレスポンス。
+     * `type` は `https://auth.studio.design/problems/organization/invitation-not-found`。
+     */
+    404: InvitationNotFoundProblemDetails;
+    /**
+     * 招待を取り消せない状態の場合のエラーレスポンス。
+     * `type` は `https://auth.studio.design/problems/organization/invitation-not-revocable`。
+     * - 既に承諾済みの招待
+     * - 既に期限切れの招待
+     * - 既に取消済み、または取消処理中の招待
+     * - 外部プロバイダ（WorkOS）上で既に保留中でない招待（`actual_state` は `null`）
+     */
+    409: InvitationNotRevocableProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+
+export type RevokeInvitationError = RevokeInvitationErrors[keyof RevokeInvitationErrors];
+
+export type RevokeInvitationResponses = {
+    /**
+     * 招待の取消に成功した場合のレスポンス（ボディなし）。
+     */
+    204: void;
+};
+
+export type RevokeInvitationResponse = RevokeInvitationResponses[keyof RevokeInvitationResponses];
 
 export type ListMembersData = {
     body?: never;
@@ -5360,7 +5614,7 @@ export type GetMemberMeResponses = {
     /**
      * 認証済みユーザーの組織メンバー情報の取得に成功した場合のレスポンス。
      */
-    200: OrganizationMember;
+    200: OrganizationMemberMe;
 };
 
 export type GetMemberMeResponse = GetMemberMeResponses[keyof GetMemberMeResponses];
