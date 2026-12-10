@@ -4699,6 +4699,7 @@ export type RevokeOrganizationInvitationError = RevokeOrganizationInvitationErro
 export type RevokeOrganizationInvitationResponses = {
     /**
      * 招待の取消に成功した場合のレスポンス（ボディなし）。
+     * 外部プロバイダ（WorkOS）上で既に取り消されていた保留中の招待も、取り消し済みにしてこのレスポンスを返します。
      */
     204: void;
 };
@@ -5126,7 +5127,7 @@ export type RevokeInvitationErrors = {
      * - 既に承諾済みの招待
      * - 既に期限切れの招待
      * - 既に取消済み、または取消処理中の招待
-     * - 外部プロバイダ（WorkOS）上で既に保留中でない招待（`actual_state` は `null`）
+     * - 外部プロバイダ（WorkOS）上で既に承諾済み・期限切れの招待（`actual_state` はその状態）
      */
     409: InvitationNotRevocableProblemDetails;
     /**
@@ -5138,6 +5139,7 @@ export type RevokeInvitationError = RevokeInvitationErrors[keyof RevokeInvitatio
 export type RevokeInvitationResponses = {
     /**
      * 招待の取消に成功した場合のレスポンス（ボディなし）。
+     * 外部プロバイダ（WorkOS）上で既に取り消されていた保留中の招待も、取り消し済みにしてこのレスポンスを返します。
      */
     204: void;
 };
