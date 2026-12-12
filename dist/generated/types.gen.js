@@ -159,13 +159,19 @@ export const IntrospectErrorCode = { INVALID_REQUEST: 'invalid_request', INVALID
  * - `invalid_request`: `prompt` で `none` と他の値を併用した、または `prompt` キーを重複させた場合に返します
  * (RFC 6749 Section 3.1、OIDC Core Section 3.1.2.1)。他の検証をすべて通った要求にだけ返し、
  * `prompt=none` と `max_age=0` の `login_required` より優先します
+ * - `request_not_supported`: `request` パラメータ（Request Object）を指定した場合に返します
+ * (OIDC Core Section 3.1.2.6)。本 OP は Request Object に対応していません。他の検証をすべて通った要求にだけ返します
+ * - `request_uri_not_supported`: `request_uri` パラメータを指定した場合に返します (OIDC Core Section 6.2)。
+ * `request` と同時に指定した場合もこの値です。他の検証をすべて通った要求にだけ返します
  */
 export const OidcAuthorizeErrorCode = {
     LOGIN_REQUIRED: 'login_required',
     INTERACTION_REQUIRED: 'interaction_required',
     CONSENT_REQUIRED: 'consent_required',
     UNAUTHORIZED_CLIENT: 'unauthorized_client',
-    INVALID_REQUEST: 'invalid_request'
+    INVALID_REQUEST: 'invalid_request',
+    REQUEST_NOT_SUPPORTED: 'request_not_supported',
+    REQUEST_URI_NOT_SUPPORTED: 'request_uri_not_supported'
 };
 /**
  * `/oauth/authorize` が 422 Problem Details (`application/problem+json`) のレスポンスボディで
