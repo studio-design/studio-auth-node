@@ -596,6 +596,14 @@ export type OpenIdProviderMetadataResponse = {
      */
     client_id_metadata_document_supported: boolean;
     /**
+     * 認可リクエストの `request` パラメータ（Request Object）に対応するか (OIDC Discovery 1.0 Section 3)。本 OP は常に `false` です。
+     */
+    request_parameter_supported: boolean;
+    /**
+     * 認可リクエストの `request_uri` パラメータに対応するか (OIDC Discovery 1.0 Section 3)。省略すると `true` と読まれるため、本 OP は `false` を明示します。
+     */
+    request_uri_parameter_supported: boolean;
+    /**
      * 画面の表示に対応する言語の BCP47 言語タグのリスト (OIDC Discovery 1.0 Section 3、RFC 8414 Section 2)。`ui_locales` はこの言語と主タグで照合されます。
      */
     ui_locales_supported: Array<string>;
@@ -659,6 +667,7 @@ export type UserinfoResponse = {
     /**
      * アクセストークンに紐づく組織識別子（UUID形式）。
      * スコープによらず常に返却され、組織コンテキストを持たないトークンでは `null`。
+     * 値が返るのは、ユーザーがその組織に所属していて組織が有効なときだけです（そうでなければ 401）。
      */
     org_id: string | null;
     [key: string]: unknown;
@@ -833,7 +842,8 @@ export type IntrospectResponse = {
      *
      * `true` の場合、トークンは有効であり、追加のメタ情報が含まれます。
      * `false` の場合、トークンは無効です（期限切れ、署名不正、ユーザー無効化済み、
-     * `org_id` を持つトークンでその組織にユーザーの所属が無い〔組織から外された〕、
+     * 発行先クライアント〔`client_id`〕が削除済み・無効、
+     * `org_id` を持つトークンでその組織にユーザーの所属が無い〔組織から外された〕かその組織が無効、
      * アクセストークンでない〔リフレッシュトークン・ID トークン等〕、存在しない等）。
      * `/oauth/revoke` はアクセストークンを無効化しないため、`active` には反映されません。
      */
@@ -1013,7 +1023,7 @@ export type Client = {
      */
     login_start_uri: string | null;
     /**
-     * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。
+     * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。発行済みのアクセストークンは introspection で `active: false` になります。
      */
     is_active: boolean;
     /**
@@ -1511,6 +1521,10 @@ export type AdminOrganizationUpdateRequest = {
      * 組織の有効/無効を切り替えます。
      * `false` を指定すると組織を無効化（論理削除）し、
      * `true` を指定すると再有効化します。
+     * 無効な組織では、組織 API（`/organizations/{organization_id}*`）がメンバーにも 403 を返し、
+     * 組織に紐づく認可コードの交換とリフレッシュトークンの更新が `invalid_grant` になり、
+     * 組織に紐づくアクセストークンは introspection で `active: false` になります。
+     * 再有効化すると、発行済みのリフレッシュトークンも再び使えます。
      */
     is_active?: boolean;
     /**
@@ -1991,13 +2005,19 @@ export type IntrospectErrorCode = typeof IntrospectErrorCode[keyof typeof Intros
  * - `invalid_request`: `prompt` で `none` と他の値を併用した、または `prompt` キーを重複させた場合に返します
  * (RFC 6749 Section 3.1、OIDC Core Section 3.1.2.1)。他の検証をすべて通った要求にだけ返し、
  * `prompt=none` と `max_age=0` の `login_required` より優先します
+ * - `request_not_supported`: `request` パラメータ（Request Object）を指定した場合に返します
+ * (OIDC Core Section 3.1.2.6)。本 OP は Request Object に対応していません。他の検証をすべて通った要求にだけ返します
+ * - `request_uri_not_supported`: `request_uri` パラメータを指定した場合に返します (OIDC Core Section 6.2)。
+ * `request` と同時に指定した場合もこの値です。他の検証をすべて通った要求にだけ返します
  */
 export const OidcAuthorizeErrorCode = {
     LOGIN_REQUIRED: 'login_required',
     INTERACTION_REQUIRED: 'interaction_required',
     CONSENT_REQUIRED: 'consent_required',
     UNAUTHORIZED_CLIENT: 'unauthorized_client',
-    INVALID_REQUEST: 'invalid_request'
+    INVALID_REQUEST: 'invalid_request',
+    REQUEST_NOT_SUPPORTED: 'request_not_supported',
+    REQUEST_URI_NOT_SUPPORTED: 'request_uri_not_supported'
 } as const;
 
 /**
@@ -2038,6 +2058,10 @@ export const OidcAuthorizeErrorCode = {
  * - `invalid_request`: `prompt` で `none` と他の値を併用した、または `prompt` キーを重複させた場合に返します
  * (RFC 6749 Section 3.1、OIDC Core Section 3.1.2.1)。他の検証をすべて通った要求にだけ返し、
  * `prompt=none` と `max_age=0` の `login_required` より優先します
+ * - `request_not_supported`: `request` パラメータ（Request Object）を指定した場合に返します
+ * (OIDC Core Section 3.1.2.6)。本 OP は Request Object に対応していません。他の検証をすべて通った要求にだけ返します
+ * - `request_uri_not_supported`: `request_uri` パラメータを指定した場合に返します (OIDC Core Section 6.2)。
+ * `request` と同時に指定した場合もこの値です。他の検証をすべて通った要求にだけ返します
  */
 export type OidcAuthorizeErrorCode = typeof OidcAuthorizeErrorCode[keyof typeof OidcAuthorizeErrorCode];
 
@@ -2797,7 +2821,7 @@ export type ClientWritable = {
      */
     login_start_uri: string | null;
     /**
-     * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。
+     * クライアントが有効かどうか。無効なクライアントは認可リクエストを受け付けません。発行済みのアクセストークンは introspection で `active: false` になります。
      */
     is_active: boolean;
     /**
@@ -3058,6 +3082,26 @@ export type ScreenHint = ScreenHint2;
  * 前の指定は引き継がれません。
  */
 export type AuthorizeUiLocales = string;
+
+/**
+ * Request Object (OIDC Core 1.0 Section 6.1)。本 OP は対応していません
+ * (discovery の `request_parameter_supported` は `false`)。
+ *
+ * 指定すると、他の検証をすべて通った要求に対して、クライアントの `redirect_uri` へ
+ * `error=request_not_supported` を返します (OIDC Core 1.0 Section 3.1.2.6)。
+ * 値は読みません。
+ */
+export type RequestObject = string;
+
+/**
+ * Request Object の参照 URL (OIDC Core 1.0 Section 6.2)。本 OP は対応していません
+ * (discovery の `request_uri_parameter_supported` は `false`)。
+ *
+ * 指定すると、他の検証をすべて通った要求に対して、クライアントの `redirect_uri` へ
+ * `error=request_uri_not_supported` を返します (OIDC Core 1.0 Section 6.2)。
+ * `request` と同時に指定した場合も `request_uri_not_supported` を返します。URL は取得しません。
+ */
+export type RequestUri = string;
 
 /**
  * IdP から発行された認可コード。
@@ -3502,6 +3546,24 @@ export type InitiateAuthorizationData = {
          * 前の指定は引き継がれません。
          */
         ui_locales?: string;
+        /**
+         * Request Object (OIDC Core 1.0 Section 6.1)。本 OP は対応していません
+         * (discovery の `request_parameter_supported` は `false`)。
+         *
+         * 指定すると、他の検証をすべて通った要求に対して、クライアントの `redirect_uri` へ
+         * `error=request_not_supported` を返します (OIDC Core 1.0 Section 3.1.2.6)。
+         * 値は読みません。
+         */
+        request?: string;
+        /**
+         * Request Object の参照 URL (OIDC Core 1.0 Section 6.2)。本 OP は対応していません
+         * (discovery の `request_uri_parameter_supported` は `false`)。
+         *
+         * 指定すると、他の検証をすべて通った要求に対して、クライアントの `redirect_uri` へ
+         * `error=request_uri_not_supported` を返します (OIDC Core 1.0 Section 6.2)。
+         * `request` と同時に指定した場合も `request_uri_not_supported` を返します。URL は取得しません。
+         */
+        request_uri?: string;
     };
     url: '/oauth/authorize';
 };
@@ -3639,7 +3701,7 @@ export type IssueTokensErrors = {
      * - `invalid_request`: リクエストパラメータの不備。必須パラメータの欠落、型・形式違反、
      * 認証方式の併用、`client_id` の欠落・形式不正（`client_assertion` で認証する場合を除く）など、
      * 処理前の入力検証で棄却された要求を含みます
-     * - `invalid_grant`: 認可コード/リフレッシュトークンの問題
+     * - `invalid_grant`: 認可コード/リフレッシュトークンの問題。コードやトークンが紐づく組織が無効な場合や、その組織にユーザーの所属が無い場合を含みます
      * - `unauthorized_client`: グラントタイプの権限不足
      * - `unsupported_grant_type`: 未サポートのグラントタイプ。他の入力検証を通過した場合だけで、
      * 他の検証にも違反していれば、その違反のエラー（`invalid_request`、資格情報の欠落なら 401 の `invalid_client`）になります
@@ -3699,6 +3761,7 @@ export type GetUserinfoData = {
 export type GetUserinfoErrors = {
     /**
      * アクセストークンが無効または期限切れの場合のエラーレスポンス (RFC 6750)。
+     * ユーザーや発行先クライアントが無効な場合、`org_id` の組織からユーザーが外された場合、その組織が無効な場合も含みます。
      */
     401: {
         /**
@@ -3759,6 +3822,7 @@ export type PostUserinfoData = {
 export type PostUserinfoErrors = {
     /**
      * アクセストークンが無効または期限切れの場合のエラーレスポンス (RFC 6750)。
+     * ユーザーや発行先クライアントが無効な場合、`org_id` の組織からユーザーが外された場合、その組織が無効な場合も含みます。
      */
     401: {
         /**
@@ -3924,7 +3988,7 @@ export type IntrospectTokenResponses = {
     /**
      * トークンイントロスペクションの結果。
      *
-     * RFC 7662 Section 2.2 に従い、トークンが無効（期限切れ、署名不正、ユーザー無効化済み、存在しない等）な場合でも
+     * RFC 7662 Section 2.2 に従い、トークンが無効（期限切れ、署名不正、ユーザー無効化済み、発行先クライアントが削除済み・無効、存在しない等）な場合でも
      * HTTP 200 が返され、`active: false` がレスポンスに含まれます。
      * これは、トークンの存在有無を漏洩させないためのセキュリティ上の設計です。
      */
@@ -4996,6 +5060,7 @@ export type RevokeOrganizationInvitationError = RevokeOrganizationInvitationErro
 export type RevokeOrganizationInvitationResponses = {
     /**
      * 招待の取消に成功した場合のレスポンス（ボディなし）。
+     * 外部プロバイダ（WorkOS）上で既に取り消されていた保留中の招待も、取り消し済みにしてこのレスポンスを返します。
      */
     204: void;
 };
@@ -5466,7 +5531,7 @@ export type RevokeInvitationErrors = {
      * - 既に承諾済みの招待
      * - 既に期限切れの招待
      * - 既に取消済み、または取消処理中の招待
-     * - 外部プロバイダ（WorkOS）上で既に保留中でない招待（`actual_state` は `null`）
+     * - 外部プロバイダ（WorkOS）上で既に承諾済み・期限切れの招待（`actual_state` はその状態）
      */
     409: InvitationNotRevocableProblemDetails;
     /**
@@ -5480,6 +5545,7 @@ export type RevokeInvitationError = RevokeInvitationErrors[keyof RevokeInvitatio
 export type RevokeInvitationResponses = {
     /**
      * 招待の取消に成功した場合のレスポンス（ボディなし）。
+     * 外部プロバイダ（WorkOS）上で既に取り消されていた保留中の招待も、取り消し済みにしてこのレスポンスを返します。
      */
     204: void;
 };
