@@ -145,6 +145,9 @@ export declare const issueTokens: <ThrowOnError extends boolean = false>(options
  * - `openid`: sub (必須)
  * - `profile`: name
  * - `email`: email, email_verified
+ *
+ * `org_id` を持つトークンは、ユーザーがその組織から外された場合や組織が無効（`is_active: false`）な場合、
+ * 401 `invalid_token` になります。ユーザーが無効化された場合も同じです。
  */
 export declare const getUserinfo: <ThrowOnError extends boolean = false>(options?: Options<GetUserinfoData, ThrowOnError>) => RequestResult<GetUserinfoResponses, GetUserinfoErrors, ThrowOnError>;
 /**
@@ -163,6 +166,9 @@ export declare const getUserinfo: <ThrowOnError extends boolean = false>(options
  * - `openid`: sub (必須)
  * - `profile`: name
  * - `email`: email, email_verified
+ *
+ * `org_id` を持つトークンは、ユーザーがその組織から外された場合や組織が無効（`is_active: false`）な場合、
+ * 401 `invalid_token` になります。ユーザーが無効化された場合も同じです。
  *
  * @see https://openid.net/specs/openid-connect-core-1_0.html#UserInfo
  * @see https://datatracker.ietf.org/doc/html/rfc6750#section-2.1
@@ -209,12 +215,13 @@ export declare const revokeToken: <ThrowOnError extends boolean = false>(options
  * - トークンスキャン攻撃を防ぐため、認証なしでのアクセスは許可されません
  *
  * **注意事項**:
- * - 無効なトークン（期限切れ、署名不正、ユーザー無効化済み、`sub` のユーザーが存在しない、`org_id` を持つトークンでその組織にユーザーの所属が無い〔組織から外された〕、存在しない等）の場合、`active: false` が返されます
+ * - 無効なトークン（期限切れ、署名不正、ユーザー無効化済み、`sub` のユーザーが存在しない、発行先クライアント（`client_id`）が削除済み・無効、`org_id` を持つトークンでその組織にユーザーの所属が無い〔組織から外された〕かその組織が無効、存在しない等）の場合、`active: false` が返されます
  * - 対象はアクセストークンのみです。リフレッシュトークンや ID トークンを渡した場合も `active: false` が返されます
  * - `/oauth/revoke` やリフレッシュトークンの再利用検知による失効は、アクセストークンの `active` には反映されません。
- * トークンの `sub` に対応するユーザーの無効化（オフボーディング）は反映されます
+ * トークンの `sub` に対応するユーザーの無効化（オフボーディング）は反映されます。発行先クライアントの削除・無効化も反映されます
  * - 認可サーバーは、リソースサーバーに応じて返却するスコープ情報を制限する場合があります
  * - レスポンスをキャッシュする場合、トークンの有効期限（`exp`）を考慮してください
+ * - `org_id` / `sso_enforced` は RFC 7662 Section 2.2 の拡張クレームで、組織についての値を返します（`sso_enforced` はトークンの認証方式を表しません。詳細はレスポンスの schema を参照）
  */
 export declare const introspectToken: <ThrowOnError extends boolean = false>(options: Options<IntrospectTokenData, ThrowOnError>) => RequestResult<IntrospectTokenResponses, IntrospectTokenErrors, ThrowOnError>;
 /**
@@ -282,6 +289,7 @@ export declare const listClients: <ThrowOnError extends boolean = false>(options
  *
  * `private_key_jwt` のクライアントは `jwks` で公開鍵を登録するか、`jwks_uri` で公開鍵の取得先を登録し、
  * `client_secret` は `null` になります。`jwks_uri` は登録時に一度取得して検証します。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const createClient: <ThrowOnError extends boolean = false>(options: Options<CreateClientData, ThrowOnError>) => RequestResult<CreateClientResponses, CreateClientErrors, ThrowOnError>;
 /**
@@ -291,13 +299,14 @@ export declare const createClient: <ThrowOnError extends boolean = false>(option
  *
  * **警告**: この操作は取り消せません。このクライアントの設定に加えて、このクライアントに発行したリフレッシュトークン・認可コード・認可リクエスト・組織選択の記録（交換済み・処理済み・期限切れのものも含む）と、ユーザーの同意記録が削除されます。以後このクライアントではトークンを取得・更新できません。ユーザーのログイン状態（SSO セッション）と、他のクライアントに発行したトークンには影響しません。
  *
- * クライアントを削除しても、発行済みのアクセストークン（JWT）は一律には失効しません。`aud` が削除したクライアントの `client_id` であるトークンは、`/oauth/userinfo` と Admin / Organization API の audience 検査で拒否されます。それ以外のトークンと introspection は、他の検査（署名、有効期限、ユーザーと組織所属の状態）を通る間、有効期限まで有効として扱われ得ます。
+ * クライアントを削除すると、このクライアントに発行したアクセストークン（JWT の `client_id` がこのクライアント）は `/oauth/introspect` で `active: false` になります。`aud` が削除したクライアントの `client_id` であるトークンは、`/oauth/userinfo` と Admin / Organization API の audience 検査でも拒否されます。JWT 自体は失効しないため、introspection を使わずに署名と有効期限だけを検証するリソースサーバーでは、有効期限まで通ります。
  *
- * 一時的に止めたいだけなら、削除ではなく `PATCH /admin/clients/{client_id}` に `{"is_active": false}` を送って無効化してください。
+ * 一時的に止めたいだけなら、削除ではなく `PATCH /admin/clients/{client_id}` に `{"is_active": false}` を送って無効化してください。無効化している間も、このクライアントに発行したアクセストークンは introspection で `active: false` になり、有効に戻すと有効期限内のトークンは再び `active: true` になります。
  *
  * `client_id_metadata_url` が入っているクライアントは削除できません（422 `client-metadata-document-managed`）。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const deleteClient: <ThrowOnError extends boolean = false>(options: Options<DeleteClientData, ThrowOnError>) => RequestResult<DeleteClientResponses, DeleteClientErrors, ThrowOnError>;
 /**
@@ -315,6 +324,7 @@ export declare const getClient: <ThrowOnError extends boolean = false>(options: 
  * リクエストボディに含まれるフィールドのみが更新されます。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const updateClient: <ThrowOnError extends boolean = false>(options: Options<UpdateClientData, ThrowOnError>) => RequestResult<UpdateClientResponses, UpdateClientErrors, ThrowOnError>;
 /**
@@ -331,6 +341,7 @@ export declare const listOrganizations: <ThrowOnError extends boolean = false>(o
  * 新しい組織を登録します。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const createOrganization: <ThrowOnError extends boolean = false>(options: Options<CreateOrganizationData, ThrowOnError>) => RequestResult<CreateOrganizationResponses, CreateOrganizationErrors, ThrowOnError>;
 /**
@@ -348,6 +359,7 @@ export declare const getOrganization: <ThrowOnError extends boolean = false>(opt
  * リクエストボディに含まれるフィールドのみが更新されます。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const updateOrganization: <ThrowOnError extends boolean = false>(options: Options<UpdateOrganizationData, ThrowOnError>) => RequestResult<UpdateOrganizationResponses, UpdateOrganizationErrors, ThrowOnError>;
 /**
@@ -372,6 +384,7 @@ export declare const listOrganizationMembers: <ThrowOnError extends boolean = fa
  * IdP のディレクトリ同期で管理されているメンバーは削除できず、422（`member-directory-managed`）が返されます。IdP のディレクトリからユーザーを外してください。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const removeOrganizationMember: <ThrowOnError extends boolean = false>(options: Options<RemoveOrganizationMemberData, ThrowOnError>) => RequestResult<RemoveOrganizationMemberResponses, RemoveOrganizationMemberErrors, ThrowOnError>;
 /**
@@ -396,6 +409,7 @@ export declare const getOrganizationMember: <ThrowOnError extends boolean = fals
  * - 組織内の最後の Owner のロールは変更できません（組織のロックアウト防止のため）。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const updateOrganizationMemberRole: <ThrowOnError extends boolean = false>(options: Options<UpdateOrganizationMemberRoleData, ThrowOnError>) => RequestResult<UpdateOrganizationMemberRoleResponses, UpdateOrganizationMemberRoleErrors, ThrowOnError>;
 /**
@@ -415,6 +429,7 @@ export declare const listOrganizationInvitations: <ThrowOnError extends boolean 
  * 招待には有効期限があり、期限内に承認されない場合は自動的に失効します。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const createOrganizationInvitation: <ThrowOnError extends boolean = false>(options: Options<CreateOrganizationInvitationData, ThrowOnError>) => RequestResult<CreateOrganizationInvitationResponses, CreateOrganizationInvitationErrors, ThrowOnError>;
 /**
@@ -426,6 +441,7 @@ export declare const createOrganizationInvitation: <ThrowOnError extends boolean
  * 既に承諾済み、期限切れ、または取消済みの招待は取り消せません。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const revokeOrganizationInvitation: <ThrowOnError extends boolean = false>(options: Options<RevokeOrganizationInvitationData, ThrowOnError>) => RequestResult<RevokeOrganizationInvitationResponses, RevokeOrganizationInvitationErrors, ThrowOnError>;
 /**
@@ -438,6 +454,8 @@ export declare const revokeOrganizationInvitation: <ThrowOnError extends boolean
  * ポータル URL は発行から5分間有効です。
  *
  * **認可**: `owner` または `security_admin` ロールが必要です。
+ * 組織が無効（`is_active: false`）な場合は、ロールにかかわらず 403（`admin/membership-required`）を返します。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const createAdminPortalSession: <ThrowOnError extends boolean = false>(options: Options<CreateAdminPortalSessionData, ThrowOnError>) => RequestResult<CreateAdminPortalSessionResponses, CreateAdminPortalSessionErrors, ThrowOnError>;
 /**
@@ -461,6 +479,7 @@ export declare const getOrganizationAuthenticationPolicy: <ThrowOnError extends 
  * SSO 以外の方法でログイン（再認証を含む）したときです。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const updateOrganizationAuthenticationPolicy: <ThrowOnError extends boolean = false>(options: Options<UpdateOrganizationAuthenticationPolicyData, ThrowOnError>) => RequestResult<UpdateOrganizationAuthenticationPolicyResponses, UpdateOrganizationAuthenticationPolicyErrors, ThrowOnError>;
 /**
@@ -479,6 +498,7 @@ export declare const updateOrganizationAuthenticationPolicy: <ThrowOnError exten
  * - 削除できた要素が 0 件でも成功として扱います。同じリクエストを再送すると、前回消せなかった要素だけが削除されます。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const resetUserMfa: <ThrowOnError extends boolean = false>(options: Options<ResetUserMfaData, ThrowOnError>) => RequestResult<ResetUserMfaResponses, ResetUserMfaErrors, ThrowOnError>;
 /**
@@ -489,6 +509,7 @@ export declare const resetUserMfa: <ThrowOnError extends boolean = false>(option
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です（ロール不問）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const getMyOrganization: <ThrowOnError extends boolean = false>(options: Options<GetMyOrganizationData, ThrowOnError>) => RequestResult<GetMyOrganizationResponses, GetMyOrganizationErrors, ThrowOnError>;
 /**
@@ -504,6 +525,7 @@ export declare const getMyOrganization: <ThrowOnError extends boolean = false>(o
  * **認可**: リクエストユーザーが対象組織の Owner / Admin / Security Admin のいずれかであることが必要です。
  * Member ロールは 403 を返します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const updateMyOrganization: <ThrowOnError extends boolean = false>(options: Options<UpdateMyOrganizationData, ThrowOnError>) => RequestResult<UpdateMyOrganizationResponses, UpdateMyOrganizationErrors, ThrowOnError>;
 /**
@@ -520,6 +542,7 @@ export declare const updateMyOrganization: <ThrowOnError extends boolean = false
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const listInvitations: <ThrowOnError extends boolean = false>(options: Options<ListInvitationsData, ThrowOnError>) => RequestResult<ListInvitationsResponses, ListInvitationsErrors, ThrowOnError>;
 /**
@@ -533,6 +556,8 @@ export declare const listInvitations: <ThrowOnError extends boolean = false>(opt
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  *
  * **ロールの制約**:
  * - Owner は `owner`, `admin`, `security_admin`, `member` を指定可能
@@ -553,6 +578,7 @@ export declare const sendInvitation: <ThrowOnError extends boolean = false>(opti
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const revokeInvitation: <ThrowOnError extends boolean = false>(options: Options<RevokeInvitationData, ThrowOnError>) => RequestResult<RevokeInvitationResponses, RevokeInvitationErrors, ThrowOnError>;
 /**
@@ -566,6 +592,7 @@ export declare const revokeInvitation: <ThrowOnError extends boolean = false>(op
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です（ロール不問）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const listMembers: <ThrowOnError extends boolean = false>(options: Options<ListMembersData, ThrowOnError>) => RequestResult<ListMembersResponses, ListMembersErrors, ThrowOnError>;
 /**
@@ -576,6 +603,7 @@ export declare const listMembers: <ThrowOnError extends boolean = false>(options
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です（ロール不問）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const getMemberMe: <ThrowOnError extends boolean = false>(options: Options<GetMemberMeData, ThrowOnError>) => RequestResult<GetMemberMeResponses, GetMemberMeErrors, ThrowOnError>;
 /**
@@ -587,6 +615,8 @@ export declare const getMemberMe: <ThrowOnError extends boolean = false>(options
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
  * Security Admin / Member は 403 を返します（ロール変更エンドポイント [PATCH] が Owner のみであるのに対し、削除は Owner / Admin の両方に開放されています）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
+ * **再認証**: 削除するメンバーのロールが `member` 以外の場合は、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  *
  * **制約**:
  * - 自分自身を削除することはできません（409、`cannot-delete-self`）。脱退フローは別エンドポイントで提供する想定です。
@@ -607,6 +637,7 @@ export declare const removeMember: <ThrowOnError extends boolean = false>(option
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です（メンバー削除と同じ）。
  * Security Admin / Member は 403 を返します（`member-management-required`）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const getMember: <ThrowOnError extends boolean = false>(options: Options<GetMemberData, ThrowOnError>) => RequestResult<GetMemberResponses, GetMemberErrors, ThrowOnError>;
 /**
@@ -619,6 +650,8 @@ export declare const getMember: <ThrowOnError extends boolean = false>(options: 
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です。実際に許可される操作はターゲットによって分岐します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
+ * **再認証**: 他メンバーのロールを別のロールに変える場合は、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  *
  * - **他メンバーのロール変更**: リクエストユーザーが Owner であることが必要です。
  * Owner 以外のロール（Admin / Security Admin / Member）が他メンバーを対象にした場合は 403 を返します（`owner-required`）。
@@ -646,6 +679,8 @@ export declare const updateMemberRole: <ThrowOnError extends boolean = false>(op
  * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
  * Admin / Member ロールは 403 を返します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const createMyAdminPortalSession: <ThrowOnError extends boolean = false>(options: Options<CreateMyAdminPortalSessionData, ThrowOnError>) => RequestResult<CreateMyAdminPortalSessionResponses, CreateMyAdminPortalSessionErrors, ThrowOnError>;
 /**
@@ -659,6 +694,7 @@ export declare const createMyAdminPortalSession: <ThrowOnError extends boolean =
  * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
  * Admin / Member ロールは 403 を返します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export declare const getMyOrganizationAuthenticationPolicy: <ThrowOnError extends boolean = false>(options: Options<GetMyOrganizationAuthenticationPolicyData, ThrowOnError>) => RequestResult<GetMyOrganizationAuthenticationPolicyResponses, GetMyOrganizationAuthenticationPolicyErrors, ThrowOnError>;
 /**
@@ -675,6 +711,8 @@ export declare const getMyOrganizationAuthenticationPolicy: <ThrowOnError extend
  * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
  * Admin / Member ロールは 403 を返します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export declare const updateMyOrganizationAuthenticationPolicy: <ThrowOnError extends boolean = false>(options: Options<UpdateMyOrganizationAuthenticationPolicyData, ThrowOnError>) => RequestResult<UpdateMyOrganizationAuthenticationPolicyResponses, UpdateMyOrganizationAuthenticationPolicyErrors, ThrowOnError>;
 /**
@@ -691,6 +729,10 @@ export declare const updateMyOrganizationAuthenticationPolicy: <ThrowOnError ext
  * - `email` または `sub` の少なくとも一方を指定する必要があります
  * - 両方指定された場合は `email` が優先されます
  * - `sub` が指定されたがユーザーが見つからない場合は `enforced: false` が返されます
+ *
+ * **判定の対象**:
+ * - 判定するのは組織の設定です。認証したクライアントは判定に入らず、どのクライアントの資格情報で呼んでも同じ答えが返ります
+ * - そのユーザーが直前に SSO でログインしたかは返しません
  */
 export declare const checkSsoEnforcement: <ThrowOnError extends boolean = false>(options?: Options<CheckSsoEnforcementData, ThrowOnError>) => RequestResult<CheckSsoEnforcementResponses, CheckSsoEnforcementErrors, ThrowOnError>;
 //# sourceMappingURL=sdk.gen.d.ts.map
