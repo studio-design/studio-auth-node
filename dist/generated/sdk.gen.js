@@ -142,6 +142,9 @@ export const issueTokens = (options) => (options.client ?? client).post({
  * - `openid`: sub (必須)
  * - `profile`: name
  * - `email`: email, email_verified
+ *
+ * `org_id` を持つトークンは、ユーザーがその組織から外された場合や組織が無効（`is_active: false`）な場合、
+ * 401 `invalid_token` になります。ユーザーが無効化された場合も同じです。
  */
 export const getUserinfo = (options) => (options?.client ?? client).get({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -164,6 +167,9 @@ export const getUserinfo = (options) => (options?.client ?? client).get({
  * - `openid`: sub (必須)
  * - `profile`: name
  * - `email`: email, email_verified
+ *
+ * `org_id` を持つトークンは、ユーザーがその組織から外された場合や組織が無効（`is_active: false`）な場合、
+ * 401 `invalid_token` になります。ユーザーが無効化された場合も同じです。
  *
  * @see https://openid.net/specs/openid-connect-core-1_0.html#UserInfo
  * @see https://datatracker.ietf.org/doc/html/rfc6750#section-2.1
@@ -223,12 +229,13 @@ export const revokeToken = (options) => (options.client ?? client).post({
  * - トークンスキャン攻撃を防ぐため、認証なしでのアクセスは許可されません
  *
  * **注意事項**:
- * - 無効なトークン（期限切れ、署名不正、ユーザー無効化済み、`sub` のユーザーが存在しない、`org_id` を持つトークンでその組織にユーザーの所属が無い〔組織から外された〕、存在しない等）の場合、`active: false` が返されます
+ * - 無効なトークン（期限切れ、署名不正、ユーザー無効化済み、`sub` のユーザーが存在しない、発行先クライアント（`client_id`）が削除済み・無効、`org_id` を持つトークンでその組織にユーザーの所属が無い〔組織から外された〕かその組織が無効、存在しない等）の場合、`active: false` が返されます
  * - 対象はアクセストークンのみです。リフレッシュトークンや ID トークンを渡した場合も `active: false` が返されます
  * - `/oauth/revoke` やリフレッシュトークンの再利用検知による失効は、アクセストークンの `active` には反映されません。
- * トークンの `sub` に対応するユーザーの無効化（オフボーディング）は反映されます
+ * トークンの `sub` に対応するユーザーの無効化（オフボーディング）は反映されます。発行先クライアントの削除・無効化も反映されます
  * - 認可サーバーは、リソースサーバーに応じて返却するスコープ情報を制限する場合があります
  * - レスポンスをキャッシュする場合、トークンの有効期限（`exp`）を考慮してください
+ * - `org_id` / `sso_enforced` は RFC 7662 Section 2.2 の拡張クレームで、組織についての値を返します（`sso_enforced` はトークンの認証方式を表しません。詳細はレスポンスの schema を参照）
  */
 export const introspectToken = (options) => (options.client ?? client).post({
     ...urlSearchParamsBodySerializer,
@@ -317,6 +324,7 @@ export const listClients = (options) => (options?.client ?? client).get({
  *
  * `private_key_jwt` のクライアントは `jwks` で公開鍵を登録するか、`jwks_uri` で公開鍵の取得先を登録し、
  * `client_secret` は `null` になります。`jwks_uri` は登録時に一度取得して検証します。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const createClient = (options) => (options.client ?? client).post({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -334,13 +342,14 @@ export const createClient = (options) => (options.client ?? client).post({
  *
  * **警告**: この操作は取り消せません。このクライアントの設定に加えて、このクライアントに発行したリフレッシュトークン・認可コード・認可リクエスト・組織選択の記録（交換済み・処理済み・期限切れのものも含む）と、ユーザーの同意記録が削除されます。以後このクライアントではトークンを取得・更新できません。ユーザーのログイン状態（SSO セッション）と、他のクライアントに発行したトークンには影響しません。
  *
- * クライアントを削除しても、発行済みのアクセストークン（JWT）は一律には失効しません。`aud` が削除したクライアントの `client_id` であるトークンは、`/oauth/userinfo` と Admin / Organization API の audience 検査で拒否されます。それ以外のトークンと introspection は、他の検査（署名、有効期限、ユーザーと組織所属の状態）を通る間、有効期限まで有効として扱われ得ます。
+ * クライアントを削除すると、このクライアントに発行したアクセストークン（JWT の `client_id` がこのクライアント）は `/oauth/introspect` で `active: false` になります。`aud` が削除したクライアントの `client_id` であるトークンは、`/oauth/userinfo` と Admin / Organization API の audience 検査でも拒否されます。JWT 自体は失効しないため、introspection を使わずに署名と有効期限だけを検証するリソースサーバーでは、有効期限まで通ります。
  *
- * 一時的に止めたいだけなら、削除ではなく `PATCH /admin/clients/{client_id}` に `{"is_active": false}` を送って無効化してください。
+ * 一時的に止めたいだけなら、削除ではなく `PATCH /admin/clients/{client_id}` に `{"is_active": false}` を送って無効化してください。無効化している間も、このクライアントに発行したアクセストークンは introspection で `active: false` になり、有効に戻すと有効期限内のトークンは再び `active: true` になります。
  *
  * `client_id_metadata_url` が入っているクライアントは削除できません（422 `client-metadata-document-managed`）。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const deleteClient = (options) => (options.client ?? client).delete({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -366,6 +375,7 @@ export const getClient = (options) => (options.client ?? client).get({
  * リクエストボディに含まれるフィールドのみが更新されます。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const updateClient = (options) => (options.client ?? client).patch({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -394,6 +404,7 @@ export const listOrganizations = (options) => (options?.client ?? client).get({
  * 新しい組織を登録します。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const createOrganization = (options) => (options.client ?? client).post({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -423,6 +434,7 @@ export const getOrganization = (options) => (options.client ?? client).get({
  * リクエストボディに含まれるフィールドのみが更新されます。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const updateOrganization = (options) => (options.client ?? client).patch({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -460,6 +472,7 @@ export const listOrganizationMembers = (options) => (options.client ?? client).g
  * IdP のディレクトリ同期で管理されているメンバーは削除できず、422（`member-directory-managed`）が返されます。IdP のディレクトリからユーザーを外してください。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const removeOrganizationMember = (options) => (options.client ?? client).delete({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -492,6 +505,7 @@ export const getOrganizationMember = (options) => (options.client ?? client).get
  * - 組織内の最後の Owner のロールは変更できません（組織のロックアウト防止のため）。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const updateOrganizationMemberRole = (options) => (options.client ?? client).patch({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -523,6 +537,7 @@ export const listOrganizationInvitations = (options) => (options.client ?? clien
  * 招待には有効期限があり、期限内に承認されない場合は自動的に失効します。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const createOrganizationInvitation = (options) => (options.client ?? client).post({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -542,6 +557,7 @@ export const createOrganizationInvitation = (options) => (options.client ?? clie
  * 既に承諾済み、期限切れ、または取消済みの招待は取り消せません。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const revokeOrganizationInvitation = (options) => (options.client ?? client).delete({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -558,6 +574,8 @@ export const revokeOrganizationInvitation = (options) => (options.client ?? clie
  * ポータル URL は発行から5分間有効です。
  *
  * **認可**: `owner` または `security_admin` ロールが必要です。
+ * 組織が無効（`is_active: false`）な場合は、ロールにかかわらず 403（`admin/membership-required`）を返します。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const createAdminPortalSession = (options) => (options.client ?? client).post({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -593,6 +611,7 @@ export const getOrganizationAuthenticationPolicy = (options) => (options.client 
  * SSO 以外の方法でログイン（再認証を含む）したときです。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const updateOrganizationAuthenticationPolicy = (options) => (options.client ?? client).patch({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -619,6 +638,7 @@ export const updateOrganizationAuthenticationPolicy = (options) => (options.clie
  * - 削除できた要素が 0 件でも成功として扱います。同じリクエストを再送すると、前回消せなかった要素だけが削除されます。
  *
  * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`admin/reauthentication-required`）を返し、`WWW-Authenticate` に `realm="admin"`、`error="insufficient_user_authentication"`、`max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。社員として許可されない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const resetUserMfa = (options) => (options.client ?? client).post({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -637,6 +657,7 @@ export const resetUserMfa = (options) => (options.client ?? client).post({
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です（ロール不問）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const getMyOrganization = (options) => (options.client ?? client).get({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -656,6 +677,7 @@ export const getMyOrganization = (options) => (options.client ?? client).get({
  * **認可**: リクエストユーザーが対象組織の Owner / Admin / Security Admin のいずれかであることが必要です。
  * Member ロールは 403 を返します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const updateMyOrganization = (options) => (options.client ?? client).patch({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -680,6 +702,7 @@ export const updateMyOrganization = (options) => (options.client ?? client).patc
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const listInvitations = (options) => (options.client ?? client).get({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -697,6 +720,8 @@ export const listInvitations = (options) => (options.client ?? client).get({
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  *
  * **ロールの制約**:
  * - Owner は `owner`, `admin`, `security_admin`, `member` を指定可能
@@ -725,6 +750,7 @@ export const sendInvitation = (options) => (options.client ?? client).post({
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const revokeInvitation = (options) => (options.client ?? client).delete({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -742,6 +768,7 @@ export const revokeInvitation = (options) => (options.client ?? client).delete({
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です（ロール不問）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const listMembers = (options) => (options.client ?? client).get({
     querySerializer: { parameters: { role: { array: { explode: false } }, domain_type: { array: { explode: false } } } },
@@ -757,6 +784,7 @@ export const listMembers = (options) => (options.client ?? client).get({
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です（ロール不問）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const getMemberMe = (options) => (options.client ?? client).get({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -772,6 +800,8 @@ export const getMemberMe = (options) => (options.client ?? client).get({
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です。
  * Security Admin / Member は 403 を返します（ロール変更エンドポイント [PATCH] が Owner のみであるのに対し、削除は Owner / Admin の両方に開放されています）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
+ * **再認証**: 削除するメンバーのロールが `member` 以外の場合は、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  *
  * **制約**:
  * - 自分自身を削除することはできません（409、`cannot-delete-self`）。脱退フローは別エンドポイントで提供する想定です。
@@ -796,6 +826,7 @@ export const removeMember = (options) => (options.client ?? client).delete({
  * **認可**: リクエストユーザーが対象組織の Owner または Admin であることが必要です（メンバー削除と同じ）。
  * Security Admin / Member は 403 を返します（`member-management-required`）。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const getMember = (options) => (options.client ?? client).get({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -812,6 +843,8 @@ export const getMember = (options) => (options.client ?? client).get({
  * **認証**: ユーザーの Bearer トークン（OAuth アクセストークン）が必要です。
  * **認可**: リクエストユーザーが対象組織のメンバーであることが必要です。実際に許可される操作はターゲットによって分岐します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
+ * **再認証**: 他メンバーのロールを別のロールに変える場合は、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  *
  * - **他メンバーのロール変更**: リクエストユーザーが Owner であることが必要です。
  * Owner 以外のロール（Admin / Security Admin / Member）が他メンバーを対象にした場合は 403 を返します（`owner-required`）。
@@ -847,6 +880,8 @@ export const updateMemberRole = (options) => (options.client ?? client).patch({
  * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
  * Admin / Member ロールは 403 を返します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const createMyAdminPortalSession = (options) => (options.client ?? client).post({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -868,6 +903,7 @@ export const createMyAdminPortalSession = (options) => (options.client ?? client
  * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
  * Admin / Member ロールは 403 を返します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
  */
 export const getMyOrganizationAuthenticationPolicy = (options) => (options.client ?? client).get({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -888,6 +924,8 @@ export const getMyOrganizationAuthenticationPolicy = (options) => (options.clien
  * **認可**: リクエストユーザーが対象組織の Owner / Security Admin のいずれかであることが必要です。
  * Admin / Member ロールは 403 を返します。
  * **トークンの組織**: アクセストークンの `org_id` がパスの `organization_id` と一致することが必要です。`org_id` が無い、または別の組織を指すトークンは、対象組織のメンバーであっても 403（`membership-required`）を返します。別の組織を操作するには、その組織向けに発行されたトークンを使ってください。
+ * 組織が無効（`is_active: false`）な場合は、メンバーであっても同じ 403（`membership-required`）を返します。
+ * **再認証**: この操作には、ログイン（アクセストークンの `auth_time`）から 900 秒以内のトークンが必要です。過ぎたトークンと `auth_time` の無いトークンには 401（`organization/reauthentication-required`）を返し、`WWW-Authenticate` に `error="insufficient_user_authentication"` と `max_age="900"` を付けます（RFC 9470）。refresh しても `auth_time` は進まないので、`prompt=login` と `max_age` を付けてログインし直してください。ロールが足りない場合は 403 が先に返ります。この要求は段階的に有効にし、無効の間は 401 を返しません。
  */
 export const updateMyOrganizationAuthenticationPolicy = (options) => (options.client ?? client).patch({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -912,6 +950,10 @@ export const updateMyOrganizationAuthenticationPolicy = (options) => (options.cl
  * - `email` または `sub` の少なくとも一方を指定する必要があります
  * - 両方指定された場合は `email` が優先されます
  * - `sub` が指定されたがユーザーが見つからない場合は `enforced: false` が返されます
+ *
+ * **判定の対象**:
+ * - 判定するのは組織の設定です。認証したクライアントは判定に入らず、どのクライアントの資格情報で呼んでも同じ答えが返ります
+ * - そのユーザーが直前に SSO でログインしたかは返しません
  */
 export const checkSsoEnforcement = (options) => (options?.client ?? client).get({
     security: [{ scheme: 'basic', type: 'http' }],
