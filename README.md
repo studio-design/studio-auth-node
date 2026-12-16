@@ -50,19 +50,33 @@ for the latest snapshot tag.
 
 ## Usage
 
-### Host configuration (required)
+### Calling an operation
 
-The generated client defaults to the local development server
-(`https://auth.local.studio.design`, the first `servers` entry of the OpenAPI
-spec). Always set `baseUrl` explicitly for the environment you target.
+Every operation takes its path parameters, request body and query parameters as
+arguments, followed by an options object. Pass `baseUrl` — the Auth Service
+origin for the environment you target — and the credentials in the options of
+each call. A call without `baseUrl` rejects with a `TypeError` before sending
+anything.
 
 ```ts
-import { client } from '@studio-design/studio-auth-node';
+import { getUserinfo } from '@studio-design/studio-auth-node';
 
-client.setConfig({
+const result = await getUserinfo({
   baseUrl: 'https://your-auth-server.example.com',
-  auth: () => accessToken,
+  auth: accessToken,
 });
+```
+
+The options also accept every `RequestInit` field (`headers`, `signal`,
+`redirect`, …). To reuse the same settings, keep them in one object:
+
+```ts
+import type { RequestOptions } from '@studio-design/studio-auth-node';
+
+const options = {
+  baseUrl: 'https://your-auth-server.example.com',
+  auth: accessToken,
+} satisfies RequestOptions;
 ```
 
 The SDK is generated from the Studio Auth Service OpenAPI specification.
@@ -71,24 +85,31 @@ The SDK is generated from the Studio Auth Service OpenAPI specification.
 
 Operations use one of two security schemes, mirroring the OpenAPI spec:
 
-| Scheme | Applies to | What the `auth` callback must return |
+| Scheme | Applies to | What `auth` must provide |
 | --- | --- | --- |
 | `BearerAuth` (JWT) | Admin / Organization operations, `getUserinfo` / `postUserinfo` | The raw access token — the SDK prepends `Bearer ` itself |
 | `ClientBasicAuth` | `issueTokens`, `introspectToken`, `revokeToken`, `checkSsoEnforcement` | `client_id:client_secret` — the SDK base64-encodes it and prepends `Basic ` |
 
-Do **not** prefix the return value with `Bearer ` / `Basic ` yourself; the
-client adds the scheme prefix based on the operation being called. The
-callback receives the scheme descriptor, so a single client can serve both:
+Do **not** prefix the value with `Bearer ` / `Basic ` yourself; the SDK adds the
+scheme prefix based on the operation being called. `auth` is either a string,
+used for whichever scheme the operation asks for, or a callback that receives
+the scheme descriptor, so one setting can serve both:
 
 ```ts
-client.setConfig({
+const options = {
   baseUrl: 'https://your-auth-server.example.com',
   auth: (auth) =>
     auth.scheme === 'basic'
       ? `${process.env.AUTH_CLIENT_ID}:${process.env.AUTH_CLIENT_SECRET}`
       : accessToken,
-});
+} satisfies RequestOptions;
 ```
+
+When `auth` gives no value for the scheme (`undefined` or `''`), no
+`Authorization` header is sent. `issueTokens` accepts that: clients using
+`client_secret_post`, `private_key_jwt` or `none` send their credentials in the
+request body instead. An `Authorization` header passed in `headers` is sent as
+is.
 
 Access tokens are issued by the Authorization Code + PKCE flow
 (`/oauth/authorize` → `/oauth/token`) and renewed with the `refresh_token`
@@ -96,44 +117,47 @@ grant — see the API reference on the internal portal for the full flow.
 `client_id` / `client_secret` pairs are provisioned per application by the
 Auth Service administrators.
 
-### Example: fetch the authenticated caller's organization
+### Example: exchange an authorization code
 
 ```ts
-import { client, getMyOrganization } from '@studio-design/studio-auth-node';
+import { issueTokens } from '@studio-design/studio-auth-node';
 
-client.setConfig({
-  baseUrl: 'https://your-auth-server.example.com',
-  auth: () => accessToken,
-});
+const result = await issueTokens(
+  {
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: redirectUri,
+    code_verifier: codeVerifier,
+  },
+  {
+    baseUrl: 'https://your-auth-server.example.com',
+    auth: `${clientId}:${clientSecret}`,
+  },
+);
 
-try {
-  const { data } = await getMyOrganization({
-    path: { organization_id: orgId },
-    throwOnError: true,
-  });
-  // data is typed as `Organization`
-  console.log(data.display_name);
-} catch (err) {
-  // With `throwOnError: true`, non-2xx responses throw.
+if (result.status === 200) {
+  // result.data is typed as `TokenResponse`
+  console.log(result.data.expires_in);
 }
 ```
 
-### Error handling
+### Results and errors
 
-By default (without `throwOnError`), operations do not throw on non-2xx
-responses — they return a result object instead:
+Every operation resolves to `{ data, status, headers }` for any HTTP status, so
+non-2xx responses do not throw. `data` holds the response body for that status:
+the parsed JSON, the text of a non-JSON body, or `undefined` when the body is
+empty (`204`). Branch on `status`; the result type narrows `data` to the body
+declared for that status:
 
 ```ts
 import { getMyOrganization } from '@studio-design/studio-auth-node';
 
-const { data, error, response } = await getMyOrganization({
-  path: { organization_id: orgId },
-});
+const result = await getMyOrganization(organizationId, options);
 
-if (error) {
-  // Each operation's `error` is typed (e.g. `GetMyOrganizationError`), so the
-  // generated type — not an assumed shape — is the source of truth. Most
-  // endpoints return RFC 9457 Problem Details
+if (result.status === 200) {
+  console.log(result.data.display_name);
+} else {
+  // Most endpoints return RFC 9457 Problem Details
   // (`type` / `title` / `status` / `detail`), but the OAuth / OIDC endpoints
   // return their own formats on their auth-failure statuses only:
   // `issueTokens` (RFC 6749), `introspectToken` (RFC 7662) and `revokeToken`
@@ -144,16 +168,24 @@ if (error) {
   // error page on some statuses — `initiateAuthorization` on 400 (its 422/429
   // are Problem Details), `handleIdpCallback` on 400/403 — while 5xx stays
   // Problem Details.
-  //
-  // `response` is `undefined` on a network-level failure (fetch threw), where
-  // only `error` is set; on an HTTP error response both are present. Read the
-  // status as `response?.status` and branch on it with the operation's error type.
-  console.error(response?.status, error);
+  console.error(result.status, result.data);
 }
 ```
 
-Per-operation error union types (e.g. `GetMyOrganizationError`) and response
-types are exported from the package root.
+A call rejects instead of resolving when no response arrives (the `fetch`
+error, e.g. a network failure or an aborted `signal`), when a response that
+declares a JSON content type has a malformed body (`SyntaxError`), and when
+`baseUrl` is missing (`TypeError`).
+
+Redirects are followed, so an operation that answers `302`
+(`initiateAuthorization`, `handleIdpCallback`, `endSession`, `endSessionPost`)
+resolves to the status and body of the page it redirects to, which its result
+type does not describe. To read the `302` and its `Location` header yourself,
+pass `redirect: 'manual'` in the options.
+
+The result types (e.g. `getMyOrganizationResponse`, with one type per status
+such as `getMyOrganizationResponse200`) and the schema types are exported from
+the package root.
 
 ## Versioning
 
