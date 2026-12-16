@@ -2532,6 +2532,30 @@ export type AdminOrganizationAuthenticationPolicyUpdateRequest = {
     mfa_required: boolean;
 };
 /**
+ * ユーザー ID で対象を指定する MFA リセットリクエスト。
+ */
+export type AdminUserMfaResetByIdRequest = {
+    /**
+     * 本人確認の記録を残したサポートチケットの番号。監査ログに記録されます。
+     * チケット番号だけを入れ、氏名・電話番号などの個人情報を入れないでください。
+     */
+    reference: string;
+};
+/**
+ * ユーザーが登録している第 2 要素の件数。
+ */
+export type AdminUserSecondFactorsResponse = {
+    /**
+     * 対象ユーザーの識別子（UUID形式）。
+     */
+    user_id: string;
+    /**
+     * 登録を完了している第 2 要素（認証アプリの TOTP）の数。0 ならユーザーの MFA リセットで削除するものはありません。
+     * 登録を完了していない（未検証の）要素は数えません。
+     */
+    enrolled_second_factors: number;
+};
+/**
  * 組織のドメイン認証の集約ステータス。
  * - `verified`: 認証済みドメインが 1 つ以上存在する
  * - `pending`: 申請中ドメインのみ存在する
@@ -3104,6 +3128,10 @@ export type MemberIdPath = string;
  * 招待識別子（UUID形式）。
  */
 export type InvitationIdPath = string;
+/**
+ * ユーザー識別子（UUID形式）。トークンの `sub` と同じ値です。
+ */
+export type UserIdPath = string;
 export type GetServiceInfoData = {
     body?: never;
     path?: never;
@@ -4956,6 +4984,98 @@ export type ResetUserMfaResponses = {
     200: AdminUserMfaResetResponse;
 };
 export type ResetUserMfaResponse = ResetUserMfaResponses[keyof ResetUserMfaResponses];
+export type ResetUserMfaByIdData = {
+    body: AdminUserMfaResetByIdRequest;
+    path: {
+        /**
+         * ユーザー識別子（UUID形式）。トークンの `sub` と同じ値です。
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/admin/users/{user_id}/mfa-resets';
+};
+export type ResetUserMfaByIdErrors = {
+    /**
+     * リクエストが不正な場合のエラーレスポンス（`user_id` が UUID でない、`reference` が不正）。
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 権限が不足している場合のエラーレスポンス。
+     */
+    403: ProblemDetails;
+    /**
+     * 指定した ID の有効なユーザーが存在しない場合のエラーレスポンス（無効化されたユーザーを含む）。
+     * `type` は `https://auth.studio.design/problems/admin/user-not-found`。
+     */
+    404: ProblemDetails;
+    /**
+     * レート制限超過。次のリクエストまで待機してください。
+     */
+    429: RateLimitProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+export type ResetUserMfaByIdError = ResetUserMfaByIdErrors[keyof ResetUserMfaByIdErrors];
+export type ResetUserMfaByIdResponses = {
+    /**
+     * 第 2 要素の削除に成功した場合のレスポンス（削除した要素が 0 件の場合も含む）。
+     */
+    200: AdminUserMfaResetResponse;
+};
+export type ResetUserMfaByIdResponse = ResetUserMfaByIdResponses[keyof ResetUserMfaByIdResponses];
+export type GetUserSecondFactorsData = {
+    body?: never;
+    path: {
+        /**
+         * ユーザー識別子（UUID形式）。トークンの `sub` と同じ値です。
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/admin/users/{user_id}/second-factors';
+};
+export type GetUserSecondFactorsErrors = {
+    /**
+     * リクエストが不正な場合のエラーレスポンス。
+     */
+    400: ValidationProblemDetails;
+    /**
+     * 認証に失敗した場合のエラーレスポンス。
+     */
+    401: ProblemDetails;
+    /**
+     * 権限が不足している場合のエラーレスポンス。
+     */
+    403: ProblemDetails;
+    /**
+     * 指定した ID の有効なユーザーが存在しない場合のエラーレスポンス（無効化されたユーザーを含む）。
+     * `type` は `https://auth.studio.design/problems/admin/user-not-found`。
+     */
+    404: ProblemDetails;
+    /**
+     * レート制限超過。次のリクエストまで待機してください。
+     */
+    429: RateLimitProblemDetails;
+    /**
+     * サーバー内部エラー。
+     */
+    500: InternalErrorProblemDetails;
+};
+export type GetUserSecondFactorsError = GetUserSecondFactorsErrors[keyof GetUserSecondFactorsErrors];
+export type GetUserSecondFactorsResponses = {
+    /**
+     * 件数の取得に成功した場合のレスポンス（0 件の場合も含む）。
+     */
+    200: AdminUserSecondFactorsResponse;
+};
+export type GetUserSecondFactorsResponse = GetUserSecondFactorsResponses[keyof GetUserSecondFactorsResponses];
 export type GetMyOrganizationData = {
     body?: never;
     path: {
