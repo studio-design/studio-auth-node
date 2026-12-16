@@ -650,6 +650,21 @@ export const resetUserMfa = (options) => (options.client ?? client).post({
     }
 });
 /**
+ * ユーザーの第 2 要素の件数取得
+ *
+ * 指定したユーザーが登録している第 2 要素（認証アプリの TOTP）の数を返します。ユーザーの MFA リセットの対象になる
+ * 要素があるかを、実行する前に確かめるために使います。
+ *
+ * 値は認証基盤からリクエストのたびに読み取ります。返すのは件数だけで、要素の中身は返しません。
+ *
+ * **認証**: 管理者権限を持つ Bearer トークンが必要です。
+ */
+export const getUserSecondFactors = (options) => (options.client ?? client).get({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/users/{user_id}/second-factors',
+    ...options
+});
+/**
  * 自分が所属する組織情報取得（組織メンバー向け）
  *
  * 認証済みユーザーが所属する組織の詳細情報（name・display_name・状態フラグ等）を取得します。
