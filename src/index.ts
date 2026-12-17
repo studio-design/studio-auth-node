@@ -1,4 +1,3 @@
-export type { CreateClientConfig } from './generated/client.gen.js';
-export { client } from './generated/client.gen.js';
-export * from './generated/sdk.gen.js';
-export * from './generated/types.gen.js';
+export * from './generated/sdk.js';
+export * from './generated/sdk.schemas.js';
+export type { AuthScheme, RequestOptions } from './mutator.js';
